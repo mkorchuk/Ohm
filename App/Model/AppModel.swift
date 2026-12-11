@@ -49,6 +49,31 @@ final class AppModel {
         self.client = TuyaClient(credentials: credentials)
     }
 
+    // MARK: Live readings (home screen)
+
+    private(set) var readings: [String: PlugReading] = [:]
+
+    /// Combined draw of all metering devices, or nil before the first reading.
+    var totalWatts: Double? {
+        let watts = devices.compactMap { readings[$0.id]?.powerWatts }
+        return watts.isEmpty ? nil : watts.reduce(0, +)
+    }
+
+    func refreshReadings() async {
+        guard let client else { return }
+        for device in devices {
+            if let points = try? await client.deviceStatus(device.id) {
+                readings[device.id] = PlugReading(dataPoints: points)
+            }
+        }
+    }
+
+    func setPower(_ isOn: Bool, for device: SmartDevice) async throws {
+        guard let client else { return }
+        try await client.setSwitch(isOn, deviceID: device.id)
+        readings[device.id]?.isOn = isOn
+    }
+
     // MARK: Devices
 
     /// Devices in the linked Smart Life account that aren't on the home screen yet.

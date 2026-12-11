@@ -35,9 +35,11 @@ open Ohm.xcodeproj         # scheme "Ohm", run on an iPhone simulator or "My Mac
 
 **Debug builds** copy `Secrets.local.json` into the app as `DevSecrets.json` (a post-build script), so the app connects without you typing the keys in. In Settings this shows as "Connected (Secrets.local.json, Debug build)". Release builds never include the file. Keys saved in Settings go to the Keychain, and those win over the dev file.
 
-Devices added on the home screen are saved in UserDefaults. The plug screen polls status every 3 s. The plug itself pushes new power readings to Tuya's cloud less often than that, so the watts can sit unchanged for a while.
+Devices added on the home screen are saved in UserDefaults. The home screen polls every device every 5 s (for the total watts and the card switches); the plug screen polls its device every 3 s. The plug itself pushes new power readings to Tuya's cloud less often than that, so the watts can sit unchanged for a while.
 
 Turning the plug **off** while the PC draws load asks for confirmation first, because it cuts power to a running PC. The safe shutdown is phase 2.
+
+**Theme:** colours come from `OhmPalette` (`App/Theme/Palette.swift`), read with `@Environment(\.palette)`, never hard-coded in views. `ThemeController` holds the System/Light/Dark choice (saved in UserDefaults as `appearance`). Change it only through `theme.switchTo(_:from:reduceMotion:)`, which runs the circular reveal in `App/Theme/ThemeTransition.swift`. That code snapshots the window, applies the change, then masks the snapshot with a growing hole. Sheets set their own `preferredColorScheme`, because an open sheet doesn't follow the root's change.
 
 ## Tests
 

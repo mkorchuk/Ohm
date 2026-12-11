@@ -63,12 +63,22 @@ A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired 
 
 ## Look and animations
 
-The visual direction isn't decided yet. Three directions are mocked up on the [Ohm visual directions canvas](https://claude.ai/artifact/Eec7DN5iSkcKCvWtXW2h9Y) (2026-12-11): **A · Glow** (dark, mint glow ring), **B · Instrument** (graphite, amber analog gauge, monospace) and **C · Daylight** (light, oversized numbers, electric blue). Ideas to explore:
+**Chosen: C · Daylight** (2026-12-11). The three directions are on the [Ohm visual directions canvas](https://claude.ai/artifact/Eec7DN5iSkcKCvWtXW2h9Y).
 
-- Spring and matched-geometry transitions from a card to its detail screen.
-- A glowing power button.
-- Watt numbers that roll as they change.
-- Haptics on iPhone.
+- **Light theme:** ground `#F4F5F7`, white cards, ink `#0E1116`, secondary `#5B6472`, accent electric blue `#2F5BFF`.
+- **Dark twin:** ground `#0B0D11`, cards `#171A21`, accent `#6E8BFF`. Both palettes are in `App/Theme/Palette.swift`.
+- **Numbers lead:** the live wattage is set very large (104–120 pt), tightly tracked, and rolls as it changes.
+- **Controls:**
+  - Cards have a small switch.
+  - The device screen has a full-width power capsule at the bottom, where the thumb can reach it.
+  - Turning off a PC that's still running asks first.
+- **Theme switching:**
+  - A sun/moon button on Home toggles light and dark.
+  - Settings → Appearance offers System, Light or Dark.
+  - The switch is a **circular reveal**: the old theme is frozen in a snapshot, and a circle of the new theme grows from the tapped button (from the screen's top corner when changed in Settings) until it fills the window. It takes 0.75 s.
+  - With Reduce Motion on, it crossfades instead.
+- **Font:** the system font stands in for the mockup's Space Grotesk for now.
+- **Haptics:** on power toggles.
 
 ## Safe PC shutdown (phase 2)
 

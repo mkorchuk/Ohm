@@ -3,6 +3,8 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(ThemeController.self) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
 
     @State private var accessID = ""
@@ -16,6 +18,17 @@ struct SettingsView: View {
             Form {
                 Section {
                     statusRow
+                }
+
+                Section("Appearance") {
+                    Picker("Appearance", selection: Binding(
+                        get: { theme.appearance },
+                        set: { theme.switchTo($0, from: nil, reduceMotion: reduceMotion) }
+                    )) {
+                        ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
                 }
 
                 Section {
@@ -65,7 +78,7 @@ struct SettingsView: View {
         case .keychain:
             Label("Connected (Keychain)", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
         case .devFile:
-            Label("Connected (Secrets.local.json, Debug build)", systemImage: "hammer.fill").foregroundStyle(.yellow)
+            Label("Connected (Secrets.local.json, Debug build)", systemImage: "hammer.fill").foregroundStyle(.orange)
         case .none:
             Label("Not connected", systemImage: "xmark.octagon.fill").foregroundStyle(.secondary)
         }

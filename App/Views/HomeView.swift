@@ -3,100 +3,240 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(AppModel.self) private var model
+    @Environment(ThemeController.self) private var theme
+    @Environment(\.palette) private var palette
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     @State private var showingAdd = false
     @State private var showingSettings = false
-
-    private let columns = [GridItem(.adaptive(minimum: 160), spacing: 16)]
+    @State private var themeButtonCenter: CGPoint?
+    @State private var pendingCut: SmartDevice?
+    @State private var busyDevice: String?
+    @State private var powerError: String?
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                if !model.isConfigured {
-                    EmptyStateView(
-                        symbol: "key.horizontal",
-                        title: "Connect Tuya",
-                        message: "Add your Tuya Access ID and Secret to reach your devices.",
-                        actionTitle: "Open Settings"
-                    ) { showingSettings = true }
-                } else if model.devices.isEmpty {
-                    EmptyStateView(
-                        symbol: "powerplug",
-                        title: "No devices yet",
-                        message: "Add a device from your Smart Life account.",
-                        actionTitle: "Add Device"
-                    ) { showingAdd = true }
-                } else {
-                    LazyVGrid(columns: columns, spacing: 16) {
-                        ForEach(model.devices) { device in
-                            NavigationLink(value: device) {
-                                DeviceCard(device: device)
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu {
-                                Button("Remove", systemImage: "trash", role: .destructive) {
-                                    if let index = model.devices.firstIndex(of: device) {
-                                        model.removeDevices(at: [index])
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .padding()
+                VStack(alignment: .leading, spacing: 20) {
+                    header
+                    content
                 }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 32)
             }
-            .background(OhmBackground())
-            .navigationTitle("Ohm")
+            .background(palette.background.ignoresSafeArea())
+            #if os(iOS)
+            .toolbar(.hidden, for: .navigationBar)
+            #endif
             .navigationDestination(for: SmartDevice.self) { device in
                 if let client = model.client {
                     PlugDetailView(model: PlugModel(device: device, client: client))
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Add Device", systemImage: "plus") { showingAdd = true }
-                        .disabled(!model.isConfigured)
-                }
-                ToolbarItem(placement: .navigation) {
-                    Button("Settings", systemImage: "gearshape") { showingSettings = true }
+            .task(id: model.devices.map(\.id)) {
+                while !Task.isCancelled {
+                    await model.refreshReadings()
+                    try? await Task.sleep(for: .seconds(5))
                 }
             }
-            .sheet(isPresented: $showingAdd) { AddDeviceView() }
-            .sheet(isPresented: $showingSettings) { SettingsView() }
+            // Sheets don't pick up a color-scheme change while open, so give them the choice directly.
+            .sheet(isPresented: $showingAdd) {
+                AddDeviceView().preferredColorScheme(theme.appearance.colorScheme ?? scheme)
+            }
+            .sheet(isPresented: $showingSettings) {
+                SettingsView().preferredColorScheme(theme.appearance.colorScheme ?? scheme)
+            }
+            .confirmationDialog(
+                "The PC is still running",
+                isPresented: Binding(get: { pendingCut != nil }, set: { if !$0 { pendingCut = nil } }),
+                titleVisibility: .visible,
+                presenting: pendingCut
+            ) { device in
+                Button("Cut Power Anyway", role: .destructive) { Task { await setPower(false, for: device) } }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Switching the plug off cuts power to a running PC, which can lose unsaved work. Shut Windows down first.")
+            }
+        }
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack {
+            Text("Ohm")
+                .font(.system(size: 24, weight: .bold))
+                .foregroundStyle(palette.text)
+            Spacer()
+            HStack(spacing: 8) {
+                CircleIconButton(title: "Settings", systemImage: "gearshape") { showingSettings = true }
+                CircleIconButton(
+                    title: scheme == .dark ? "Switch to light" : "Switch to dark",
+                    systemImage: scheme == .dark ? "sun.max.fill" : "moon.fill"
+                ) {
+                    theme.switchTo(scheme == .dark ? .light : .dark, from: themeButtonCenter, reduceMotion: reduceMotion)
+                }
+                .onGeometryChange(for: CGPoint.self) { proxy in
+                    let frame = proxy.frame(in: .global)
+                    return CGPoint(x: frame.midX, y: frame.midY)
+                } action: { themeButtonCenter = $0 }
+                CircleIconButton(title: "Add device", systemImage: "plus", prominent: true) { showingAdd = true }
+                    .disabled(!model.isConfigured)
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    // MARK: Content
+
+    @ViewBuilder private var content: some View {
+        if !model.isConfigured {
+            EmptyStateView(
+                symbol: "key.horizontal",
+                title: "Connect Tuya",
+                message: "Add your Tuya Access ID and Secret to reach your devices.",
+                actionTitle: "Open Settings"
+            ) { showingSettings = true }
+        } else if model.devices.isEmpty {
+            EmptyStateView(
+                symbol: "powerplug.fill",
+                title: "No devices yet",
+                message: "Add a device from your Smart Life account.",
+                actionTitle: "Add Device"
+            ) { showingAdd = true }
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Using right now")
+                    .font(.system(size: 16))
+                    .foregroundStyle(palette.secondary)
+                BigReading(value: model.totalWatts, unit: "W", size: 104, digits: 0)
+            }
+            .padding(.top, 12)
+            .padding(.bottom, 4)
+
+            ForEach(model.devices) { device in
+                DeviceRow(
+                    device: device,
+                    reading: model.readings[device.id],
+                    isBusy: busyDevice == device.id,
+                    onToggle: { toggle(device) },
+                    onRemove: {
+                        if let index = model.devices.firstIndex(of: device) { model.removeDevices(at: [index]) }
+                    }
+                )
+            }
+
+            if let powerError {
+                Label(powerError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+            }
+
+            AddDeviceRow { showingAdd = true }
+        }
+    }
+
+    private func toggle(_ device: SmartDevice) {
+        guard let reading = model.readings[device.id], let isOn = reading.isOn else { return }
+        if isOn && ComputerPowerState(reading: reading) == .running {
+            pendingCut = device
+        } else {
+            Task { await setPower(!isOn, for: device) }
+        }
+    }
+
+    private func setPower(_ isOn: Bool, for device: SmartDevice) async {
+        busyDevice = device.id
+        defer { busyDevice = nil }
+        do {
+            try await model.setPower(isOn, for: device)
+            powerError = nil
+        } catch {
+            powerError = PlugModel.describe(error)
         }
     }
 }
 
-private struct DeviceCard: View {
+private struct DeviceRow: View {
+    @Environment(\.palette) private var palette
     let device: SmartDevice
+    let reading: PlugReading?
+    let isBusy: Bool
+    let onToggle: () -> Void
+    let onRemove: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Image(systemName: "powerplug.fill")
-                    .font(.title2)
-                    .foregroundStyle(.tint)
-                Spacer()
-                Circle()
-                    .fill(device.isOnline ? Color.green : Color.secondary)
-                    .frame(width: 8, height: 8)
+        Card {
+            HStack(spacing: 16) {
+                NavigationLink(value: device) {
+                    HStack(spacing: 16) {
+                        Image(systemName: "powerplug.fill")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(palette.accent)
+                            .frame(width: 52, height: 52)
+                            .background(palette.accentSoft, in: .rect(cornerRadius: 18))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(device.name)
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(palette.text)
+                            Text(subtitle)
+                                .font(.system(size: 14))
+                                .foregroundStyle(palette.secondary)
+                                .contentTransition(.numericText())
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if device.capabilities.contains(.switchable) {
+                    PowerSwitch(isOn: reading?.isOn, isBusy: isBusy, action: onToggle)
+                }
             }
-            Text(device.name)
-                .font(.headline)
-                .lineLimit(2)
-            HStack(spacing: 6) {
-                if device.capabilities.contains(.metering) { Image(systemName: "bolt.fill") }
-                if device.capabilities.contains(.countdown) { Image(systemName: "timer") }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
         }
-        .padding()
-        .frame(maxWidth: .infinity, minHeight: 130, alignment: .topLeading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .contextMenu {
+            Button("Remove", systemImage: "trash", role: .destructive, action: onRemove)
+        }
+    }
+
+    private var subtitle: String {
+        guard device.isOnline else { return "Offline" }
+        guard let reading else { return "Connecting…" }
+        return ComputerPowerState(reading: reading).summary(watts: reading.powerWatts)
+    }
+}
+
+private struct AddDeviceRow: View {
+    @Environment(\.palette) private var palette
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                Image(systemName: "plus")
+                    .font(.system(size: 20, weight: .semibold))
+                    .frame(width: 52, height: 52)
+                    .background(palette.muted.opacity(0.6), in: .rect(cornerRadius: 18))
+                Text("Add a device")
+                    .font(.system(size: 16, weight: .medium))
+                Spacer()
+            }
+            .foregroundStyle(palette.secondary)
+            .padding(18)
+            .overlay {
+                RoundedRectangle(cornerRadius: 28)
+                    .strokeBorder(palette.dashed, style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
 struct EmptyStateView: View {
+    @Environment(\.palette) private var palette
     let symbol: String
     let title: String
     let message: String
@@ -106,28 +246,28 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: symbol)
-                .font(.system(size: 48))
-                .foregroundStyle(.tint)
-            Text(title).font(.title2.bold())
+                .font(.system(size: 44, weight: .semibold))
+                .foregroundStyle(palette.accent)
+                .frame(width: 96, height: 96)
+                .background(palette.accentSoft, in: .rect(cornerRadius: 32))
+            Text(title)
+                .font(.system(size: 26, weight: .bold))
+                .foregroundStyle(palette.text)
             Text(message)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-            Button(actionTitle, action: action)
-                .buttonStyle(.glassProminent)
+                .foregroundStyle(palette.secondary)
+            Button(action: action) {
+                Text(actionTitle)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(palette.onAccent)
+                    .padding(.horizontal, 28)
+                    .frame(height: 52)
+                    .background(palette.accent, in: .capsule)
+            }
+            .buttonStyle(.plain)
         }
         .padding(32)
         .frame(maxWidth: .infinity)
-        .padding(.top, 80)
-    }
-}
-
-struct OhmBackground: View {
-    var body: some View {
-        LinearGradient(
-            colors: [Color(red: 0.05, green: 0.07, blue: 0.09), Color(red: 0.02, green: 0.10, blue: 0.08)],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .ignoresSafeArea()
+        .padding(.top, 60)
     }
 }
