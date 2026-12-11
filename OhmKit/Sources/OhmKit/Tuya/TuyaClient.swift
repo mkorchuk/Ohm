@@ -91,6 +91,41 @@ public actor TuyaClient {
         try await sendCommands([TuyaCommand(code: code, value: .int(seconds))], to: deviceID)
     }
 
+    // MARK: - History
+
+    /// Tuya's page-size limit for report logs.
+    static let reportLogPageSize = 100
+
+    /// Reports of one data point between two dates, oldest first. Pages through
+    /// Tuya's results (100 per call); stops after `maxPages` to protect the API quota.
+    public func reportLogs(
+        deviceID: String,
+        code: String,
+        from start: Date,
+        to end: Date,
+        maxPages: Int = 30
+    ) async throws -> [TuyaReportLog] {
+        func millis(_ date: Date) -> String { String(Int64((date.timeIntervalSince1970 * 1000).rounded())) }
+        var logs: [TuyaReportLog] = []
+        var rowKey: String?
+        for _ in 0..<maxPages {
+            var query = [
+                URLQueryItem(name: "codes", value: code),
+                URLQueryItem(name: "start_time", value: millis(start)),
+                URLQueryItem(name: "end_time", value: millis(end)),
+                URLQueryItem(name: "size", value: String(Self.reportLogPageSize)),
+            ]
+            if let rowKey { query.append(URLQueryItem(name: "last_row_key", value: rowKey)) }
+            let page: TuyaReportLogPage = try await perform(
+                "GET", "/v2.0/cloud/thing/\(deviceID)/report-logs", query: query
+            )
+            logs += page.logs ?? []
+            guard page.hasMore == true, let next = page.lastRowKey, !next.isEmpty else { break }
+            rowKey = next
+        }
+        return logs.sorted { $0.eventTime < $1.eventTime }
+    }
+
     // MARK: - Cloud timers (schedules)
 
     private static func timerPath(_ deviceID: String) -> String { "/v2.0/cloud/timer/device/\(deviceID)" }

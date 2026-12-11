@@ -47,6 +47,10 @@ Tests use Swift Testing (`import Testing`, `@Test`, `#expect`), not XCTest.
   - `SmartDevice` derives capabilities from the data-point codes. UI should key off capabilities, not device type.
 - **Schedules:** `TuyaTimer` is the raw cloud timer (`/v2.0/cloud/timer/device/{id}`; `loops` is 7 digits, Sunday first). `PlugSchedule` is the app's view of it, and only plain `switch_1` timers count. The timer API needs an extra Tuya service (`docs/setup/02-tuya-device-timer-service.md`); without it, Tuya returns 28841101.
 - **Countdown:** `setCountdown` sends `countdown_1` in seconds; at 0 the plug flips its switch.
+- **History:**
+  - `reportLogs` pages through `/v2.0/cloud/thing/{id}/report-logs` (max 100 per call; query one code at a time).
+  - `UsageHistory` turns the logs into power samples and energy samples. `add_ele` is the energy used *since the previous report*, so totals are sums.
+  - In the app, `UsageModel` caches history on-device and fetches incrementally. Keep API calls low: the trial plan caps them.
 
 ## Architecture (App)
 

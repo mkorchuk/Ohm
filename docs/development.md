@@ -47,6 +47,15 @@ Turning the plug **off** while the PC draws load asks for confirmation first, be
 - The Timer sheet sends `countdown_1` in seconds; 0 cancels.
 - Tuya doesn't report the remaining time reliably, so `PlugModel` keeps its own end date once it knows one.
 
+**Usage history:**
+- `UsageModel` (one per device, owned by `AppModel`) fetches `cur_power` and `add_ele` report logs and merges them into a `UsageHistory` cached at `Application Support/Usage/<device id>.json`.
+- **Fetching:**
+  - With an empty cache it fetches today's power reports and 30 days of energy reports; after that, only reports newer than the cache.
+  - Each API call returns at most 100 reports, and a dense day of power is about 2,500.
+  - It refreshes at most every 2 minutes, because the Tuya trial caps total API calls.
+- **Retention:** power samples are kept for 14 days, energy for 400.
+- **The `add_ele` data point** is the energy used since the plug's *previous* report, not a running total. Sum it for totals; don't show it raw.
+
 **Theme:** colours come from `OhmPalette` (`App/Theme/Palette.swift`), read with `@Environment(\.palette)`, never hard-coded in views. `ThemeController` holds the System/Light/Dark choice (saved in UserDefaults as `appearance`). Change it only through `theme.switchTo(_:from:reduceMotion:)`, which runs the circular reveal in `App/Theme/ThemeTransition.swift`. That code snapshots the window, applies the change, then masks the snapshot with a growing hole. Sheets set their own `preferredColorScheme`, because an open sheet doesn't follow the root's change.
 
 ## Tests

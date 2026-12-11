@@ -3,6 +3,7 @@ import SwiftUI
 
 struct PlugDetailView: View {
     @Environment(\.palette) private var palette
+    @Environment(AppModel.self) private var app
     @State var model: PlugModel
     @State private var confirmingCut = false
     @State private var showingTimer = false
@@ -27,12 +28,20 @@ struct PlugDetailView: View {
                         GridRow {
                             StatTile(value: model.reading?.voltageVolts, digits: 1, label: "volts")
                             StatTile(value: model.reading?.currentAmps, digits: 2, label: "amps")
-                            StatTile(value: model.reading?.energyKWh, digits: 3, label: "kWh")
+                            StatTile(value: usage?.todayKWh(), digits: 2, label: "kWh today")
                         }
                     }
                 }
 
                 VStack(spacing: 10) {
+                    if metering, let usage {
+                        NavigationLink {
+                            UsageView(usage: usage)
+                        } label: {
+                            row(title: "Usage", detail: usageText(usage), systemImage: "chart.bar.fill")
+                        }
+                        .buttonStyle(.plain)
+                    }
                     if model.device.capabilities.contains(.switchable) {
                         NavigationLink {
                             SchedulesView(model: model)
@@ -91,6 +100,7 @@ struct PlugDetailView: View {
         }
         .task { await model.poll() }
         .task { await model.loadSchedules() }
+        .task { await usage?.refreshIfNeeded() }
         .sheet(isPresented: $showingTimer) { TimerSheet(model: model) }
         .refreshable { await model.refresh() }
         .confirmationDialog("The PC is still running", isPresented: $confirmingCut, titleVisibility: .visible) {
@@ -99,6 +109,13 @@ struct PlugDetailView: View {
         } message: {
             Text("Switching the plug off cuts power to a running PC, which can lose unsaved work. Shut Windows down first.")
         }
+    }
+
+    private var usage: UsageModel? { app.usage(for: model.device) }
+
+    private func usageText(_ usage: UsageModel) -> String {
+        guard let today = usage.todayKWh() else { return usage.state == .loading ? "…" : "History" }
+        return "\(today.formatted(.number.precision(.fractionLength(2)))) kWh today"
     }
 
     private var schedulesText: String {

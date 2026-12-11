@@ -47,6 +47,20 @@ final class AppModel {
         self.credentials = credentials
         self.credentialSource = source
         self.client = TuyaClient(credentials: credentials)
+        usageModels = [:]
+    }
+
+    // MARK: Usage history
+
+    @ObservationIgnored private var usageModels: [String: UsageModel] = [:]
+
+    /// One shared history per device, so the plug screen and the chart see the same data.
+    func usage(for device: SmartDevice) -> UsageModel? {
+        guard let client else { return nil }
+        if let existing = usageModels[device.id] { return existing }
+        let model = UsageModel(device: device, client: client)
+        usageModels[device.id] = model
+        return model
     }
 
     // MARK: Live readings (home screen)

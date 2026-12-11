@@ -116,6 +116,10 @@ A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired 
 5. **Visual direction:** mockups, your pick, then the animation pass.
 6. **Schedules and timers** (built 2026-12-11), then the stats chart.
    - **Schedules** are Tuya cloud timers (`/v2.0/cloud/timer/device/{id}`): a time, the days it repeats (or once), and on or off. Tuya runs them, so they fire with every device off.
+   - **Stats chart** (built 2026-12-11):
+     - **Source:** the device report logs (`/v2.0/cloud/thing/{id}/report-logs`). These work with the services we have; Tuya's statistics API (`/v1.0/devices/{id}/statistics/...`) is a separate, unsubscribed service.
+     - **Data:** `cur_power` gives the power curve. `add_ele` is reported every ~30 min as the energy used since the previous report, and summing it gives kWh per hour or day.
+     - **Caching:** Tuya keeps logs for a limited time, so the app caches them on-device and fetches only what's new.
    - **Timer** is the plug's own countdown (`countdown_1`). When it hits zero the plug flips its switch. Starting an "off" countdown while the PC runs asks first, like the power button.
 7. **Mac menu-bar item.**
 8. **Phase 2:** the Windows helper, Tailscale and the safe "Turn PC off" flow.

@@ -51,6 +51,20 @@ struct LiveTuyaTests {
         }
     }
 
+    /// Read-only: today's power and energy reports.
+    @Test func readsUsageHistory() async throws {
+        let client = client
+        let start = Calendar.current.startOfDay(for: Date())
+        let power = try await client.reportLogs(deviceID: secrets.deviceId, code: "cur_power", from: start, to: Date(), maxPages: 3)
+        let energy = try await client.reportLogs(deviceID: secrets.deviceId, code: "add_ele", from: start, to: Date(), maxPages: 3)
+        let history = UsageHistory(logs: power + energy)
+        let stats = history.stats(in: DateInterval(start: start, end: Date()))
+        print("[live] today: \(power.count) power reports, \(energy.count) energy reports, " +
+              "\(stats.totalKWh) kWh, avg \(stats.averageWatts ?? -1) W, peak \(stats.peakWatts ?? -1) W, " +
+              "running \(Int(stats.runningTime / 60)) min")
+        #expect(history.power.allSatisfy { $0.watts >= 0 })
+    }
+
     @Test func listsLinkedDevices() async throws {
         let devices = try await client.linkedDevices()
         print("[live] linked devices: \(devices.map { "\($0.name) [\($0.category ?? "?")]" })")
