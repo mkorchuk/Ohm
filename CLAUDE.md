@@ -79,6 +79,13 @@ Tests use Swift Testing (`import Testing`, `@Test`, `#expect`), not XCTest.
 - `Secrets.local.json` at the repo root is git-ignored and holds the real Tuya Access ID and Secret. The live tests read it; it's also where the device ID lives.
 - `Secrets.local.example.json` is committed and must stay blank. The user once pasted real keys into it by mistake. Check that it's blank before every commit.
 - The app itself will store credentials in the Keychain, not in this file.
+- **The GitHub repo is public. Never commit or push anything secret or personal**, in files, commit messages or commit metadata:
+  - Tuya Access ID / Secret, access or refresh tokens, `uid`s;
+  - the real device ID (use `Fixtures.deviceID`, the fake `ohmtestdevice000000000`, in tests; say "in `Secrets.local.json`" in docs);
+  - the user's email or real name (this repo's `user.email` is the GitHub no-reply address; don't change it), and local paths such as `/Users/...`;
+  - anything copied from `Secrets.local.json`, live-test output, API logs or Tuya console screenshots;
+  - Apple signing material (certificates, provisioning profiles, `.p8`/`.p12` keys, team-specific `.xcconfig`).
+- **Before every push**, scan what's about to go out, not just the working tree. Run `git log -p origin/main..HEAD` (or `git log -p` for the first push) through a check for the values in `Secrets.local.json`. If anything matches, don't push; tell the user. A pushed secret must be treated as leaked: rotate it in the Tuya console.
 
 ## Working conventions
 
