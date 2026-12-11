@@ -101,7 +101,7 @@ struct PlugDetailView: View {
         .task { await model.poll() }
         .task { await model.loadSchedules() }
         .task { await usage?.refreshIfNeeded() }
-        .sheet(isPresented: $showingTimer) { TimerSheet(model: model) }
+        .sheet(isPresented: $showingTimer) { TimerSheet(model: model).macSheetSize(height: 480) }
         .refreshable { await model.refresh() }
         .confirmationDialog("The PC is still running", isPresented: $confirmingCut, titleVisibility: .visible) {
             Button("Cut Power Anyway", role: .destructive) { Task { await model.setPower(false) } }

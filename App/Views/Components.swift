@@ -195,3 +195,15 @@ extension ComputerPowerState {
         }
     }
 }
+
+extension View {
+    /// Mac sheets size themselves to their content, and a `List` or `ScrollView`
+    /// has none, so give sheets a real size there. No effect on iOS.
+    func macSheetSize(width: CGFloat = 460, height: CGFloat = 560) -> some View {
+        #if os(macOS)
+        frame(minWidth: width, idealWidth: width, minHeight: height, idealHeight: height)
+        #else
+        self
+        #endif
+    }
+}

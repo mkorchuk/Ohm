@@ -37,7 +37,7 @@ struct SchedulesView: View {
         .task { await model.loadSchedules() }
         .refreshable { await model.loadSchedules() }
         .sheet(item: $editing) { schedule in
-            ScheduleEditor(model: model, schedule: schedule)
+            ScheduleEditor(model: model, schedule: schedule).macSheetSize(height: 600)
         }
     }
 

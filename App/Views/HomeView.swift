@@ -42,10 +42,10 @@ struct HomeView: View {
             }
             // Sheets don't pick up a color-scheme change while open, so give them the choice directly.
             .sheet(isPresented: $showingAdd) {
-                AddDeviceView().preferredColorScheme(theme.appearance.colorScheme ?? scheme)
+                AddDeviceView().macSheetSize().preferredColorScheme(theme.appearance.colorScheme ?? scheme)
             }
             .sheet(isPresented: $showingSettings) {
-                SettingsView().preferredColorScheme(theme.appearance.colorScheme ?? scheme)
+                SettingsView().macSheetSize(height: 620).preferredColorScheme(theme.appearance.colorScheme ?? scheme)
             }
             .confirmationDialog(
                 "The PC is still running",

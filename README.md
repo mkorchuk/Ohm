@@ -9,6 +9,9 @@ Ohm talks to the **Tuya cloud API directly**. There's no server of its own, and 
   <img src="docs/images/plug.png" width="260" alt="Plug screen in dark mode: live watts, volts, amps, today's energy, and the power button">
   <img src="docs/images/usage.png" width="260" alt="Usage screen: energy per hour and today's power curve">
 </p>
+<p>
+  <img src="docs/images/menubar.png" width="324" alt="Mac menu bar popover: total watts, the plug with its switch, and today's energy">
+</p>
 
 ## Features
 
@@ -30,6 +33,7 @@ Ohm talks to the **Tuya cloud API directly**. There's no server of its own, and 
 - **Look:**
   - A light and dark theme.
   - Switching themes plays a circular reveal from the button you tapped (a crossfade with Reduce Motion on).
+- **Mac menu bar:** live watts in the menu bar, and a popover to switch devices and see today's energy. Closing the window keeps Ohm in the menu bar.
 - **iPhone and Mac** from one multiplatform target.
 
 ## How it works
@@ -87,6 +91,4 @@ The live tests only read data. They never switch the plug or change its timers.
 
 ## Status
 
-Personal project, in progress. Next up:
-- a Mac menu-bar item;
-- a **safe PC shutdown**: a small Windows helper shuts Windows down cleanly before the plug cuts power.
+Personal project, in progress. Next up: a **safe PC shutdown**, where a small Windows helper shuts Windows down cleanly before the plug cuts power.

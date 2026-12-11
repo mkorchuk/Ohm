@@ -56,6 +56,13 @@ Turning the plug **off** while the PC draws load asks for confirmation first, be
 - **Retention:** power samples are kept for 14 days, energy for 400.
 - **The `add_ele` data point** is the energy used since the plug's *previous* report, not a running total. Sum it for totals; don't show it raw.
 
+**Mac menu bar** (`App/Views/MenuBar.swift`, macOS only):
+- `OhmApp` declares a single `Window` (id `main`) plus a `MenuBarExtra` with `.window` style on the Mac; iOS keeps a `WindowGroup`.
+- `MenuBarLabel` polls `refreshReadings()` every 5 min; `MenuBarView` polls every 5 s while open and refreshes usage through `UsageModel.refreshIfNeeded()`.
+- The Mac app has its own UserDefaults, so its device list is separate from the iPhone's: add the plug once on each.
+- **Mac sheets** size to their content, and a `List` has none, so sheets use `.macSheetSize()` (in `Components.swift`).
+- **Running a Mac build locally without a team:** build with `CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=` and open the `.app` from DerivedData.
+
 **Theme:** colours come from `OhmPalette` (`App/Theme/Palette.swift`), read with `@Environment(\.palette)`, never hard-coded in views. `ThemeController` holds the System/Light/Dark choice (saved in UserDefaults as `appearance`). Change it only through `theme.switchTo(_:from:reduceMotion:)`, which runs the circular reveal in `App/Theme/ThemeTransition.swift`. That code snapshots the window, applies the change, then masks the snapshot with a growing hole. Sheets set their own `preferredColorScheme`, because an open sheet doesn't follow the root's change.
 
 ## Tests

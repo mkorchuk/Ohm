@@ -121,7 +121,11 @@ A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired 
      - **Data:** `cur_power` gives the power curve. `add_ele` is reported every ~30 min as the energy used since the previous report, and summing it gives kWh per hour or day.
      - **Caching:** Tuya keeps logs for a limited time, so the app caches them on-device and fetches only what's new.
    - **Timer** is the plug's own countdown (`countdown_1`). When it hits zero the plug flips its switch. Starting an "off" countdown while the PC runs asks first, like the power button.
-7. **Mac menu-bar item.**
+7. **Mac menu-bar item** (built 2026-12-12):
+   - The label shows a bolt and the combined watts. The popover shows the total, each device with its switch, state and "kWh today", plus Open Ohm and Quit.
+   - Switching off a running PC asks first, inline in the popover.
+   - **Refresh rate:** the label refreshes every 5 min while the popover is closed (to spare the Tuya quota), and every 5 s while it's open.
+   - **Windows:** on the Mac the main window is a single `Window`, so Open Ohm brings it back instead of adding another; closing it leaves the app running in the menu bar.
 8. **Phase 2:** the Windows helper, Tailscale and the safe "Turn PC off" flow.
 
 ## Verification

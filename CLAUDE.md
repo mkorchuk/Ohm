@@ -59,6 +59,7 @@ Tests use Swift Testing (`import Testing`, `@Test`, `#expect`), not XCTest.
   - It keeps the home-screen device list, stored as `[SmartDevice]` JSON in UserDefaults.
 - **"Add device"** means picking from `linkedDevices()` in the Smart Life account. Pairing hardware happens in Smart Life, not in Ohm.
 - **`PlugModel`** is created per plug screen. `poll()` runs in `.task`, so leaving the screen cancels it. It refreshes every 3 s.
+- **Mac menu bar:** `MenuBarExtra` (`App/Views/MenuBar.swift`, macOS only) next to a single main `Window`. The label polls every 5 min, the open popover every 5 s. Sheets on the Mac need `.macSheetSize()`, or a `List` inside them renders empty.
 - **Concurrency:** the app target uses `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`.
 - **Look:** direction "C · Daylight" (see `docs/design.md`), with light and dark palettes in `App/Theme/Palette.swift`. Views read colours from `@Environment(\.palette)`. Shared pieces live in `App/Views/Components.swift`. Theme changes go through `ThemeController.switchTo`, which plays the circular reveal (`ThemeTransition`).
 
