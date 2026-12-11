@@ -1,0 +1,12 @@
+# Secrets: never commit
+Secrets.local.json
+
+# macOS
+.DS_Store
+
+# Swift / Xcode
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate

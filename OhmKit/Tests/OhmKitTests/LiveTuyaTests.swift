@@ -1,0 +1,69 @@
+import Foundation
+import Testing
+@testable import OhmKit
+
+/// Read-only checks against the real Tuya cloud and the real plug.
+/// Never sends commands, because switching the plug would cut power to the PC.
+///
+/// Run with:  OHM_LIVE=1 swift test --filter LiveTuyaTests
+/// Needs `Secrets.local.json` at the repo root (git-ignored).
+@Suite(.enabled(if: LiveSecrets.load() != nil, "Set OHM_LIVE=1 and fill in Secrets.local.json"))
+struct LiveTuyaTests {
+    let secrets = LiveSecrets.load()!
+
+    var client: TuyaClient {
+        TuyaClient(credentials: TuyaCredentials(
+            accessID: secrets.accessId,
+            accessSecret: secrets.accessSecret,
+            baseURL: URL(string: secrets.baseURL)!
+        ))
+    }
+
+    @Test func readsPlugStatusSpecAndInfo() async throws {
+        let client = client
+        let info = try await client.deviceInfo(secrets.deviceId)
+        let spec = try await client.specification(secrets.deviceId)
+        let reading = PlugReading(dataPoints: try await client.deviceStatus(secrets.deviceId), specification: spec)
+        let device = SmartDevice(info: info, specification: spec)
+
+        print("""
+        [live] device: \(info.name) (category \(info.category ?? "?"), online \(info.online.map(String.init) ?? "?"))
+        [live] capabilities: \(device.capabilities.map(\.rawValue).sorted())
+        [live] spec scales: \(spec.status.compactMap { item in item.integerSpec.map { "\(item.code)=\($0.scale ?? 0)\($0.unit ?? "")" } })
+        [live] on: \(reading.isOn.map(String.init) ?? "?"), \(reading.powerWatts ?? -1) W, \(reading.voltageVolts ?? -1) V, \
+        \(reading.currentAmps ?? -1) A, \(reading.energyKWh ?? -1) kWh, after outage: \(reading.powerOnBehavior?.rawValue ?? "?")
+        [live] PC: \(ComputerPowerState(reading: reading))
+        """)
+
+        #expect(reading.isOn != nil)
+        #expect(device.capabilities.contains(.switchable))
+    }
+
+    @Test func listsLinkedDevices() async throws {
+        let devices = try await client.linkedDevices()
+        print("[live] linked devices: \(devices.map { "\($0.name) [\($0.category ?? "?")]" })")
+        #expect(devices.contains { $0.id == secrets.deviceId })
+    }
+}
+
+struct LiveSecrets: Decodable {
+    var accessId: String
+    var accessSecret: String
+    var baseURL: String
+    var deviceId: String
+
+    static func load() -> LiveSecrets? {
+        guard ProcessInfo.processInfo.environment["OHM_LIVE"] == "1" else { return nil }
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // OhmKitTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // OhmKit
+            .deletingLastPathComponent() // repo root
+        let file = repoRoot.appending(path: "Secrets.local.json")
+        guard let data = try? Data(contentsOf: file),
+              let secrets = try? JSONDecoder().decode(LiveSecrets.self, from: data),
+              !secrets.accessId.isEmpty, !secrets.accessSecret.isEmpty, !secrets.deviceId.isEmpty
+        else { return nil }
+        return secrets
+    }
+}
