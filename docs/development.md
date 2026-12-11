@@ -4,6 +4,10 @@
 
 ```
 Ohm/
+├── project.yml                 XcodeGen spec → Ohm.xcodeproj (generated, git-ignored)
+├── App/                        SwiftUI app for iPhone + Mac (one multiplatform target)
+│   ├── Model/                  AppModel, PlugModel, CredentialStore (Keychain)
+│   └── Views/                  Home, PlugDetail, AddDevice, Settings
 ├── OhmKit/                     Swift package: all logic, no UI (iOS 27 / macOS 27)
 │   ├── Sources/OhmKit/Tuya/    TuyaSigner, TuyaClient, API models
 │   ├── Sources/OhmKit/Devices/ SmartDevice, PlugReading, ComputerPowerState
@@ -20,6 +24,20 @@ Ohm/
 3. Only ever edit `Secrets.local.json`. The example file is committed, so it must stay blank.
 
 The app itself will store keys in the Keychain (set in Settings). This file exists only for the live tests.
+
+## App
+
+```bash
+brew install xcodegen      # once
+xcodegen generate          # after adding/removing files or editing project.yml
+open Ohm.xcodeproj         # scheme "Ohm", run on an iPhone simulator or "My Mac"
+```
+
+**Debug builds** copy `Secrets.local.json` into the app as `DevSecrets.json` (a post-build script), so the app connects without you typing the keys in. In Settings this shows as "Connected (Secrets.local.json, Debug build)". Release builds never include the file. Keys saved in Settings go to the Keychain, and those win over the dev file.
+
+Devices added on the home screen are saved in UserDefaults. The plug screen polls status every 3 s. The plug itself pushes new power readings to Tuya's cloud less often than that, so the watts can sit unchanged for a while.
+
+Turning the plug **off** while the PC draws load asks for confirmation first, because it cuts power to a running PC. The safe shutdown is phase 2.
 
 ## Tests
 

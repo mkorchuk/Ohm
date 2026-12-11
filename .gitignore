@@ -10,3 +10,6 @@ Secrets.local.json
 DerivedData/
 xcuserdata/
 *.xcuserstate
+
+# XcodeGen output (regenerate with `xcodegen generate`)
+Ohm.xcodeproj/

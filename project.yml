@@ -1,0 +1,58 @@
+# XcodeGen spec. Regenerate the project with:  xcodegen generate
+name: Ohm
+options:
+  bundleIdPrefix: com.maxkorchuk
+  deploymentTarget:
+    iOS: "27.0"
+    macOS: "27.0"
+  createIntermediateGroups: true
+
+packages:
+  OhmKit:
+    path: OhmKit
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  Ohm:
+    type: application
+    platform: auto
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: App
+    dependencies:
+      - package: OhmKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.maxkorchuk.ohm
+        PRODUCT_NAME: Ohm
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Ohm
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
+        CODE_SIGN_STYLE: Automatic
+    postBuildScripts:
+      - name: Bundle dev secrets (Debug only)
+        basedOnDependencyAnalysis: false
+        script: |
+          # Debug builds only: copy the git-ignored Secrets.local.json into the app so it
+          # can talk to Tuya without typing keys. Release builds never include it.
+          DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/DevSecrets.json"
+          if [ "$CONFIGURATION" = "Debug" ] && [ -f "$SRCROOT/Secrets.local.json" ]; then
+            cp "$SRCROOT/Secrets.local.json" "$DEST"
+          else
+            rm -f "$DEST"
+          fi
