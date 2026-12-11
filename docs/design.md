@@ -63,7 +63,7 @@ A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired 
 
 ## Look and animations
 
-The visual direction isn't decided yet. Before the screens are built, 2–3 mockups of the home and plug screens will be shown so you can pick one. Ideas to explore:
+The visual direction isn't decided yet. Three directions are mocked up on the [Ohm visual directions canvas](https://claude.ai/artifact/Eec7DN5iSkcKCvWtXW2h9Y) (2026-12-11): **A · Glow** (dark, mint glow ring), **B · Instrument** (graphite, amber analog gauge, monospace) and **C · Daylight** (light, oversized numbers, electric blue). Ideas to explore:
 
 - Spring and matched-geometry transitions from a card to its detail screen.
 - A glowing power button.
