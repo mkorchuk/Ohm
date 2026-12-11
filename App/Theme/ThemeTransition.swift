@@ -48,7 +48,7 @@ enum ThemeTransition {
         guard let layer = overlay.layer else { overlay.removeFromSuperview(); return }
         if reduceMotion {
             NSAnimationContext.runAnimationGroup { $0.duration = 0.3; overlay.animator().alphaValue = 0 } completionHandler: {
-                overlay.removeFromSuperview()
+                MainActor.assumeIsolated { overlay.removeFromSuperview() }
             }
             return
         }

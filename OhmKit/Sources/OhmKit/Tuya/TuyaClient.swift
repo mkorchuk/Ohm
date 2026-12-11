@@ -85,6 +85,77 @@ public actor TuyaClient {
         try await sendCommands([TuyaCommand(code: code, value: .bool(isOn))], to: deviceID)
     }
 
+    /// Starts the plug's own countdown: when it reaches 0 the plug flips its switch.
+    /// 0 cancels a running countdown.
+    public func setCountdown(_ seconds: Int, deviceID: String, code: String = "countdown_1") async throws {
+        try await sendCommands([TuyaCommand(code: code, value: .int(seconds))], to: deviceID)
+    }
+
+    // MARK: - Cloud timers (schedules)
+
+    private static func timerPath(_ deviceID: String) -> String { "/v2.0/cloud/timer/device/\(deviceID)" }
+
+    public func timers(deviceID: String) async throws -> [TuyaTimer] {
+        try await perform("GET", Self.timerPath(deviceID))
+    }
+
+    /// Adds a timer and returns its new ID.
+    @discardableResult
+    public func addTimer(_ timer: TuyaTimer, deviceID: String) async throws -> String {
+        struct Added: Decodable {
+            var timerId: TuyaValue?
+            var timeId: TuyaValue? // the docs' field table spells it this way
+        }
+        var body = timer
+        body.timerId = nil
+        body.enable = nil
+        let added: Added = try await perform("POST", Self.timerPath(deviceID), body: try Self.snakeJSON(body))
+        guard let id = added.timerId ?? added.timeId, let text = Self.idText(id) else { throw TuyaError.missingResult }
+        return text
+    }
+
+    public func updateTimer(_ timer: TuyaTimer, deviceID: String) async throws {
+        guard timer.timerId != nil else { throw TuyaError.missingResult }
+        var body = timer
+        body.enable = nil
+        try await performAction("PUT", Self.timerPath(deviceID), body: try Self.snakeJSON(body))
+    }
+
+    public func setTimerEnabled(_ enabled: Bool, timerID: String, deviceID: String) async throws {
+        struct Body: Encodable { var timerId: String; var enable: Bool }
+        try await performAction(
+            "PUT", Self.timerPath(deviceID) + "/state",
+            body: try Self.snakeJSON(Body(timerId: timerID, enable: enabled))
+        )
+    }
+
+    public func deleteTimers(_ timerIDs: [String], deviceID: String) async throws {
+        guard !timerIDs.isEmpty else { return }
+        struct Body: Encodable { var timerIds: String }
+        let ids = timerIDs.joined(separator: ",")
+        // Tuya wants the IDs in the query *and* the body.
+        try await performAction(
+            "DELETE", Self.timerPath(deviceID) + "/batch",
+            query: [URLQueryItem(name: "timer_ids", value: ids)],
+            body: try Self.snakeJSON(Body(timerIds: ids))
+        )
+    }
+
+    private static func snakeJSON(_ value: some Encodable) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        encoder.outputFormatting = .sortedKeys
+        return try encoder.encode(value)
+    }
+
+    private static func idText(_ value: TuyaValue) -> String? {
+        switch value {
+        case .string(let s): s
+        case .int(let i): String(i)
+        default: nil
+        }
+    }
+
     // MARK: - Token
 
     private func validAccessToken() async throws -> String {
@@ -127,9 +198,41 @@ public actor TuyaClient {
         _ path: String,
         query: [URLQueryItem] = [],
         body: Data? = nil,
+        authenticated: Bool = true
+    ) async throws -> Result {
+        let envelope: TuyaEnvelope<Result> = try await send(method, path, query: query, body: body, authenticated: authenticated)
+        guard let result = envelope.result else { throw TuyaError.missingResult }
+        return result
+    }
+
+    /// For calls whose `result` is just `true` (or absent): succeeds unless Tuya says
+    /// `success: false` or `result: false`.
+    private func performAction(
+        _ method: String,
+        _ path: String,
+        query: [URLQueryItem] = [],
+        body: Data? = nil
+    ) async throws {
+        let envelope: TuyaEnvelope<LenientBool> = try await send(method, path, query: query, body: body)
+        if envelope.result?.value == false { throw TuyaError.commandRejected }
+    }
+
+    /// Decodes any JSON; keeps it only if it's a Bool.
+    private struct LenientBool: Decodable {
+        var value: Bool?
+        init(from decoder: Decoder) throws {
+            value = try? decoder.singleValueContainer().decode(Bool.self)
+        }
+    }
+
+    private func send<Result: Decodable>(
+        _ method: String,
+        _ path: String,
+        query: [URLQueryItem] = [],
+        body: Data? = nil,
         authenticated: Bool = true,
         retryOnTokenError: Bool = true
-    ) async throws -> Result {
+    ) async throws -> TuyaEnvelope<Result> {
         let accessToken = authenticated ? try await validAccessToken() : nil
         let request = try makeRequest(method, path, query: query, body: body, accessToken: accessToken)
 
@@ -146,12 +249,11 @@ public actor TuyaClient {
             let code = envelope.code ?? -1
             if authenticated, retryOnTokenError, Self.tokenErrorCodes.contains(code) {
                 token = nil
-                return try await perform(method, path, query: query, body: body, retryOnTokenError: false)
+                return try await send(method, path, query: query, body: body, retryOnTokenError: false)
             }
             throw TuyaError.api(code: code, message: envelope.msg ?? "Unknown Tuya error")
         }
-        guard let result = envelope.result else { throw TuyaError.missingResult }
-        return result
+        return envelope
     }
 
     private func makeRequest(

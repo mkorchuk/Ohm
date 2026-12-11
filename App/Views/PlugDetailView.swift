@@ -5,6 +5,7 @@ struct PlugDetailView: View {
     @Environment(\.palette) private var palette
     @State var model: PlugModel
     @State private var confirmingCut = false
+    @State private var showingTimer = false
 
     private var isOn: Bool { model.reading?.isOn ?? false }
     private var metering: Bool { model.device.capabilities.contains(.metering) }
@@ -32,8 +33,20 @@ struct PlugDetailView: View {
                 }
 
                 VStack(spacing: 10) {
-                    row(title: "Schedules", detail: "Soon", detailColor: palette.secondary)
-                    row(title: "Timer", detail: timerText, detailColor: palette.secondary)
+                    if model.device.capabilities.contains(.switchable) {
+                        NavigationLink {
+                            SchedulesView(model: model)
+                        } label: {
+                            row(title: "Schedules", detail: schedulesText, systemImage: "calendar")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if model.hasCountdown {
+                        Button { showingTimer = true } label: {
+                            row(title: "Timer", detail: nil, systemImage: "timer") { timerDetail }
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
 
                 if let error = model.lastError {
@@ -77,6 +90,8 @@ struct PlugDetailView: View {
             .sharedBackgroundVisibility(.hidden)
         }
         .task { await model.poll() }
+        .task { await model.loadSchedules() }
+        .sheet(isPresented: $showingTimer) { TimerSheet(model: model) }
         .refreshable { await model.refresh() }
         .confirmationDialog("The PC is still running", isPresented: $confirmingCut, titleVisibility: .visible) {
             Button("Cut Power Anyway", role: .destructive) { Task { await model.setPower(false) } }
@@ -86,18 +101,55 @@ struct PlugDetailView: View {
         }
     }
 
-    private var timerText: String {
-        guard let seconds = model.reading?.countdownSeconds, seconds > 0 else { return "Off" }
-        return Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
-    }
-
-    private func row(title: String, detail: String, detailColor: Color) -> some View {
-        Card(radius: 24, padding: 20) {
-            HStack {
-                Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(palette.text)
-                Spacer()
-                Text(detail).font(.system(size: 16, weight: .medium)).foregroundStyle(detailColor)
+    private var schedulesText: String {
+        switch model.schedulesState {
+        case .loading: "…"
+        case .notSubscribed: "Set up"
+        case .failed: "Retry"
+        case .loaded:
+            switch model.schedules.filter(\.isEnabled).count {
+            case 0: model.schedules.isEmpty ? "Add" : "All off"
+            case let n: "\(n) on"
             }
         }
+    }
+
+    @ViewBuilder private var timerDetail: some View {
+        if let end = model.countdownEnds, end > Date() {
+            HStack(spacing: 6) {
+                Text(model.countdownTurnsOn ? "On in" : "Off in")
+                Text(timerInterval: Date()...end, countsDown: true).monospacedDigit()
+            }
+            .foregroundStyle(palette.accent)
+        } else {
+            Text("Off").foregroundStyle(palette.secondary)
+        }
+    }
+
+    private func row(
+        title: String,
+        detail: String?,
+        systemImage: String,
+        @ViewBuilder trailing: () -> some View = { EmptyView() }
+    ) -> some View {
+        Card(radius: 24, padding: 20) {
+            HStack(spacing: 12) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(palette.accent)
+                    .frame(width: 24)
+                Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(palette.text)
+                Spacer()
+                Group {
+                    if let detail { Text(detail).foregroundStyle(palette.secondary) }
+                    trailing()
+                }
+                .font(.system(size: 16, weight: .medium))
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.secondary.opacity(0.6))
+            }
+        }
+        .contentShape(Rectangle())
     }
 }

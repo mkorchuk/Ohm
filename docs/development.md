@@ -39,6 +39,14 @@ Devices added on the home screen are saved in UserDefaults. The home screen poll
 
 Turning the plug **off** while the PC draws load asks for confirmation first, because it cuts power to a running PC. The safe shutdown is phase 2.
 
+**Schedules and timer:**
+- The Schedules screen lists, adds, edits, enables and deletes Tuya cloud timers through `TuyaClient` (`timers`, `addTimer`, `updateTimer`, `setTimerEnabled`, `deleteTimers`).
+- `PlugSchedule` converts a timer into app terms. Only timers with exactly one `switch_1` command count as schedules; the others are counted but never touched.
+- The timer API needs an extra Tuya service ([setup step 2](setup/02-tuya-device-timer-service.md)). Without it, Tuya answers 28841101 and the screen explains what to do.
+- As of 2026-12-11 only *listing* is verified against Tuya, and only up to the "not subscribed" error. Adding, editing, enabling and deleting follow Tuya's docs and the unit tests, but haven't run against the real API yet.
+- The Timer sheet sends `countdown_1` in seconds; 0 cancels.
+- Tuya doesn't report the remaining time reliably, so `PlugModel` keeps its own end date once it knows one.
+
 **Theme:** colours come from `OhmPalette` (`App/Theme/Palette.swift`), read with `@Environment(\.palette)`, never hard-coded in views. `ThemeController` holds the System/Light/Dark choice (saved in UserDefaults as `appearance`). Change it only through `theme.switchTo(_:from:reduceMotion:)`, which runs the circular reveal in `App/Theme/ThemeTransition.swift`. That code snapshots the window, applies the change, then masks the snapshot with a growing hole. Sheets set their own `preferredColorScheme`, because an open sheet doesn't follow the root's change.
 
 ## Tests

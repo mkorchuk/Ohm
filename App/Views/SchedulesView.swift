@@ -1,0 +1,338 @@
+import OhmKit
+import SwiftUI
+
+/// Repeating or one-off on/off times, stored as Tuya cloud timers so they run with the app closed.
+struct SchedulesView: View {
+    @Environment(\.palette) private var palette
+    let model: PlugModel
+
+    @State private var editing: PlugSchedule?
+    @State private var actionError: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Schedules")
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(palette.text)
+                    .padding(.bottom, 8)
+                content
+                if let actionError {
+                    Label(actionError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32)
+        }
+        .background(palette.background.ignoresSafeArea())
+        .toolbar {
+            if model.schedulesState == .loaded {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Add Schedule", systemImage: "plus") { editing = Self.newSchedule() }
+                }
+            }
+        }
+        .task { await model.loadSchedules() }
+        .refreshable { await model.loadSchedules() }
+        .sheet(item: $editing) { schedule in
+            ScheduleEditor(model: model, schedule: schedule)
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.schedulesState {
+        case .loading:
+            ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+        case .notSubscribed:
+            NotSubscribedCard()
+        case .failed(let message):
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Button("Try Again") { Task { await model.loadSchedules() } }
+                }
+            }
+        case .loaded:
+            if model.schedules.isEmpty {
+                Card {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("No schedules yet")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(palette.text)
+                        Text("Turn the plug on or off at set times. Schedules run in Tuya's cloud, so they work with your phone off.")
+                            .font(.system(size: 15))
+                            .foregroundStyle(palette.secondary)
+                    }
+                }
+            }
+            ForEach(model.schedules) { schedule in
+                ScheduleRow(schedule: schedule) { enabled in
+                    Task { await model.setEnabled(enabled, for: schedule) }
+                }
+                .onTapGesture { editing = schedule }
+                .contextMenu {
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        Task { actionError = await model.delete(schedule) }
+                    }
+                }
+            }
+            AddRow(title: "Add a schedule") { editing = Self.newSchedule() }
+            if model.otherTimerCount > 0 {
+                Text("\(model.otherTimerCount) other timer\(model.otherTimerCount == 1 ? "" : "s") on this plug (made in Smart Life) \(model.otherTimerCount == 1 ? "isn't" : "aren't") shown here.")
+                    .font(.footnote)
+                    .foregroundStyle(palette.secondary)
+            }
+        }
+    }
+
+    static func newSchedule() -> PlugSchedule {
+        PlugSchedule(hour: 8, minute: 0, weekdays: Weekday.workdays, turnOn: true)
+    }
+}
+
+private struct ScheduleRow: View {
+    @Environment(\.palette) private var palette
+    let schedule: PlugSchedule
+    let onToggle: (Bool) -> Void
+
+    var body: some View {
+        Card {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(schedule.time)
+                        .font(.system(size: 40, weight: .semibold))
+                        .tracking(-1.5)
+                        .monospacedDigit()
+                        .foregroundStyle(schedule.isEnabled ? palette.text : palette.secondary)
+                    HStack(spacing: 6) {
+                        Text(schedule.turnOn ? "On" : "Off")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(schedule.turnOn ? palette.accent : palette.text)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(schedule.turnOn ? palette.accentSoft : palette.muted, in: .capsule)
+                        Text(ScheduleFormat.days(schedule))
+                            .font(.system(size: 15))
+                            .foregroundStyle(palette.secondary)
+                    }
+                }
+                Spacer()
+                PowerSwitch(isOn: schedule.isEnabled, isBusy: false) { onToggle(!schedule.isEnabled) }
+                    .accessibilityLabel("Schedule enabled")
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// Shown until the Tuya project subscribes to the Device Timer API.
+private struct NotSubscribedCard: View {
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("One more Tuya service needed", systemImage: "key.horizontal")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(palette.text)
+                Text("Schedules use Tuya's **Device Timer** API, which your cloud project hasn't subscribed to yet. In the Tuya console open Cloud → your project → Service API → Go to Authorize, add the Device Timer service, then come back.")
+                    .font(.system(size: 15))
+                    .foregroundStyle(palette.secondary)
+                Text("The countdown timer works without it.")
+                    .font(.system(size: 15))
+                    .foregroundStyle(palette.secondary)
+            }
+        }
+    }
+}
+
+struct AddRow: View {
+    @Environment(\.palette) private var palette
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: "plus")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(palette.secondary)
+                .frame(maxWidth: .infinity, minHeight: 60)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 24)
+                        .strokeBorder(palette.dashed, style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Editor
+
+struct ScheduleEditor: View {
+    @Environment(\.palette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    let model: PlugModel
+    @State var schedule: PlugSchedule
+    @State private var isSaving = false
+    @State private var error: String?
+
+    private var isNew: Bool { schedule.timerID == nil }
+
+    private var timeBinding: Binding<Date> {
+        Binding {
+            Calendar.current.date(bySettingHour: schedule.hour, minute: schedule.minute, second: 0, of: Date()) ?? Date()
+        } set: { date in
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+            schedule.hour = parts.hour ?? 0
+            schedule.minute = parts.minute ?? 0
+            schedule.oneOffDate = nil // re-pick the next occurrence of the new time
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    Picker("Action", selection: $schedule.turnOn) {
+                        Text("Turn on").tag(true)
+                        Text("Turn off").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+
+                    DatePicker("Time", selection: timeBinding, displayedComponents: .hourAndMinute)
+                        #if os(iOS)
+                        .datePickerStyle(.wheel)
+                        #endif
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity)
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Repeat")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(palette.secondary)
+                        WeekdayChips(selection: $schedule.weekdays)
+                            .onChange(of: schedule.weekdays) { schedule.oneOffDate = nil }
+                        Text(ScheduleFormat.days(schedule))
+                            .font(.system(size: 15))
+                            .foregroundStyle(palette.secondary)
+                    }
+
+                    if !schedule.turnOn {
+                        Label("Turning the plug off cuts power to the PC. Make sure Windows is shut down by then.",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
+
+                    if let error {
+                        Label(error, systemImage: "xmark.octagon.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+
+                    if !isNew {
+                        Button("Delete Schedule", role: .destructive) {
+                            Task {
+                                isSaving = true
+                                error = await model.delete(schedule)
+                                isSaving = false
+                                if error == nil { dismiss() }
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(20)
+            }
+            .background(palette.background.ignoresSafeArea())
+            .navigationTitle(isNew ? "New Schedule" : "Edit Schedule")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if isSaving {
+                        ProgressView()
+                    } else {
+                        Button("Save") {
+                            Task {
+                                isSaving = true
+                                error = await model.save(schedule)
+                                isSaving = false
+                                if error == nil { dismiss() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .presentationDetents([.large])
+    }
+}
+
+private struct WeekdayChips: View {
+    @Environment(\.palette) private var palette
+    @Binding var selection: Set<Weekday>
+
+    private var ordered: [Weekday] {
+        let first = Calendar.current.firstWeekday - 1 // 0 = Sunday
+        return (0..<7).compactMap { Weekday(rawValue: (first + $0) % 7) }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(ordered, id: \.self) { day in
+                let isOn = selection.contains(day)
+                Button {
+                    if isOn { selection.remove(day) } else { selection.insert(day) }
+                } label: {
+                    Text(Calendar.current.veryShortWeekdaySymbols[day.rawValue])
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(isOn ? palette.onAccent : palette.text)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(isOn ? palette.accent : palette.surface, in: .circle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Calendar.current.weekdaySymbols[day.rawValue])
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .animation(.snappy, value: selection)
+        .sensoryFeedback(.selection, trigger: selection)
+    }
+}
+
+enum ScheduleFormat {
+    static func days(_ schedule: PlugSchedule) -> String {
+        let days = schedule.weekdays
+        switch days {
+        case []:
+            if let date = schedule.oneOffDate.flatMap(parseDate) {
+                return "Once, \(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))"
+            }
+            return "Once"
+        case Set(Weekday.allCases): return "Every day"
+        case Weekday.workdays: return "Weekdays"
+        case Weekday.weekend: return "Weekends"
+        default:
+            let first = Calendar.current.firstWeekday - 1
+            return days
+                .sorted { ($0.rawValue - first + 7) % 7 < ($1.rawValue - first + 7) % 7 }
+                .map { Calendar.current.shortWeekdaySymbols[$0.rawValue] }
+                .joined(separator: ", ")
+        }
+    }
+
+    private static func parseDate(_ text: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyyMMdd"
+        return formatter.date(from: text)
+    }
+}

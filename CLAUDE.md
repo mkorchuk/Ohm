@@ -45,6 +45,8 @@ Tests use Swift Testing (`import Testing`, `@Test`, `#expect`), not XCTest.
   - `PlugReading` turns raw data points into real units, using scales from the device specification (`/specifications`). If the specification is missing it falls back to `defaultScales`.
   - `ComputerPowerState` infers whether the PC is unpowered, in standby or running from the plug state and wattage.
   - `SmartDevice` derives capabilities from the data-point codes. UI should key off capabilities, not device type.
+- **Schedules:** `TuyaTimer` is the raw cloud timer (`/v2.0/cloud/timer/device/{id}`; `loops` is 7 digits, Sunday first). `PlugSchedule` is the app's view of it, and only plain `switch_1` timers count. The timer API needs an extra Tuya service (`docs/setup/02-tuya-device-timer-service.md`); without it, Tuya returns 28841101.
+- **Countdown:** `setCountdown` sends `countdown_1` in seconds; at 0 the plug flips its switch.
 
 ## Architecture (App)
 
@@ -70,7 +72,7 @@ Tests use Swift Testing (`import Testing`, `@Test`, `#expect`), not XCTest.
 
 - **`relay_status` `"2"`** means it restores its last state after a power outage.
 - **Load:** about 100–130 W while the PC runs.
-- **Switching the plug off cuts power to a running PC.** Never send `switch_1 = false` (or any command) to the real device from tests or scripts unless the user explicitly asks. Live tests must stay read-only.
+- **Switching the plug off cuts power to a running PC.** Never send `switch_1 = false` (or any command) to the real device from tests or scripts unless the user explicitly asks. Live tests must stay read-only. That includes timers: list them, but never add, edit or delete one from a test.
 
 ## Secrets
 
@@ -88,4 +90,4 @@ Tests use Swift Testing (`import Testing`, `@Test`, `#expect`), not XCTest.
   - nothing secret is staged (check that `Secrets.local.json` isn't staged and the example file is blank);
   - it's a coherent unit of work on `main`.
 
-  If any of that is uncertain (failing or unrun tests, half-finished work, anything touching secrets or the git config, history rewrites, large deletions), don't commit. Tell the user what's ready and leave it to them. Never push; there's no remote.
+  If any of that is uncertain (failing or unrun tests, half-finished work, anything touching secrets or the git config, history rewrites, large deletions), don't commit. Tell the user what's ready and leave it to them. The remote is `origin` → `https://github.com/mkorchuk/Ohm.git`, a **public** repository. Don't push unless the user asks.

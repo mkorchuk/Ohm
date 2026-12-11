@@ -39,6 +39,18 @@ struct LiveTuyaTests {
         #expect(device.capabilities.contains(.switchable))
     }
 
+    /// Read-only: lists the plug's cloud timers. Never adds, edits or deletes one.
+    @Test func listsTimers() async throws {
+        let timers = try await client.timers(deviceID: secrets.deviceId)
+        print("[live] timers: \(timers.count)")
+        for timer in timers {
+            let schedule = PlugSchedule(timer: timer)
+            print("[live]   \(timer.time) loops \(timer.loops ?? "-") date \(timer.date ?? "-") tz \(timer.timezoneId) " +
+                  "enable \(timer.enable.map(String.init) ?? "-") \(timer.functions.map { "\($0.code)=\($0.value)" }) " +
+                  "→ \(schedule.map { "schedule \($0.turnOn ? "on" : "off") \($0.weekdays.count)d" } ?? "not a plug schedule")")
+        }
+    }
+
     @Test func listsLinkedDevices() async throws {
         let devices = try await client.linkedDevices()
         print("[live] linked devices: \(devices.map { "\($0.name) [\($0.category ?? "?")]" })")

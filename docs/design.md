@@ -106,7 +106,7 @@ A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired 
 
 0. **Prerequisites:**
    - Install Xcode.
-   - Follow the [Tuya setup guide](setup/01-tuya-cloud-and-smart-life.md).
+   - Follow the [Tuya setup guide](setup/01-tuya-cloud-and-smart-life.md), then [turn on the Device Timer API](setup/02-tuya-device-timer-service.md) for schedules.
    - Get the Apple Developer account.
    - Install XcodeGen (`brew install xcodegen`).
 1. **Docs:** this design doc and the setup guide.
@@ -114,7 +114,9 @@ A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired 
 3. **App shell:** Settings (Keychain credentials) and the device list/add.
 4. **Plug detail:** on/off, live watts and the PC-running indicator.
 5. **Visual direction:** mockups, your pick, then the animation pass.
-6. **Schedules and timers**, then the stats chart.
+6. **Schedules and timers** (built 2026-12-11), then the stats chart.
+   - **Schedules** are Tuya cloud timers (`/v2.0/cloud/timer/device/{id}`): a time, the days it repeats (or once), and on or off. Tuya runs them, so they fire with every device off.
+   - **Timer** is the plug's own countdown (`countdown_1`). When it hits zero the plug flips its switch. Starting an "off" countdown while the PC runs asks first, like the power button.
 7. **Mac menu-bar item.**
 8. **Phase 2:** the Windows helper, Tailscale and the safe "Turn PC off" flow.
 
