@@ -60,7 +60,7 @@ struct LiveTuyaTests {
         let history = UsageHistory(logs: power + energy)
         let stats = history.stats(in: DateInterval(start: start, end: Date()))
         print("[live] today: \(power.count) power reports, \(energy.count) energy reports, " +
-              "\(stats.totalKWh) kWh, avg \(stats.averageWatts ?? -1) W, peak \(stats.peakWatts ?? -1) W, " +
+              "\(stats.totalKWh) kWh, avg on \(stats.averageWattsWhileOn ?? -1) W, peak \(stats.peakWatts ?? -1) W, " +
               "running \(Int(stats.runningTime / 60)) min")
         #expect(history.power.allSatisfy { $0.watts >= 0 })
     }

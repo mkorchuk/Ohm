@@ -10,6 +10,22 @@ public struct PowerSample: Sendable, Equatable, Hashable, Codable {
     }
 }
 
+extension [PowerSample] {
+    /// The sample closest in time to `date`, for a chart scrubber. Expects samples sorted oldest first.
+    public func nearest(to date: Date) -> PowerSample? {
+        guard !isEmpty else { return nil }
+        var low = startIndex, high = endIndex
+        while low < high {
+            let mid = (low + high) / 2
+            if self[mid].date < date { low = mid + 1 } else { high = mid }
+        }
+        if low == endIndex { return last }
+        if low == startIndex { return first }
+        let before = self[low - 1], after = self[low]
+        return date.timeIntervalSince(before.date) <= after.date.timeIntervalSince(date) ? before : after
+    }
+}
+
 /// Energy used in the report period that ended at `date`.
 public struct EnergySample: Sendable, Equatable, Hashable, Codable {
     public var date: Date
@@ -29,8 +45,9 @@ public struct EnergyBucket: Sendable, Equatable, Identifiable {
 
 public struct UsageStats: Sendable, Equatable {
     public var totalKWh: Double
-    /// Time-weighted over the part of the interval we have data for.
-    public var averageWatts: Double?
+    /// Time-weighted over the time the PC was on (draw at or above the running threshold),
+    /// so hours with the PC off don't pull it down. Nil if it was never on.
+    public var averageWattsWhileOn: Double?
     public var peakWatts: Double?
     /// Time the draw was at or above the running threshold (the PC was on).
     public var runningTime: TimeInterval
@@ -117,27 +134,57 @@ public struct UsageHistory: Sendable, Equatable, Codable {
             .filter { interval.contains($0.date.addingTimeInterval(-1)) }
             .reduce(0) { $0 + $1.kWh }
 
-        // Each power report holds until the next one. Start from the last report before
-        // the interval so its first stretch is counted too.
-        let before = power.last { $0.date < interval.start }
-        var points = power(in: interval)
-        if let before { points.insert(PowerSample(date: interval.start, watts: before.watts), at: 0) }
-        let end = min(interval.end, now)
-
-        var weighted = 0.0, covered = 0.0, running = 0.0
-        for (index, sample) in points.enumerated() {
-            let until = index + 1 < points.count ? points[index + 1].date : end
-            let span = max(0, until.timeIntervalSince(sample.date))
-            weighted += sample.watts * span
-            covered += span
-            if sample.watts >= runningThresholdWatts { running += span }
+        var runningWeighted = 0.0, running = 0.0
+        let stretches = heldPower(in: interval, now: now)
+        for stretch in stretches where stretch.watts >= runningThresholdWatts {
+            let span = stretch.end.timeIntervalSince(stretch.start)
+            runningWeighted += stretch.watts * span
+            running += span
         }
         return UsageStats(
             totalKWh: total,
-            averageWatts: covered > 0 ? weighted / covered : nil,
-            peakWatts: points.map(\.watts).max(),
+            averageWattsWhileOn: running > 0 ? runningWeighted / running : nil,
+            peakWatts: stretches.map(\.watts).max(),
             runningTime: running
         )
+    }
+
+    /// Power for a chart: one point per `step` (5 min by default), each the time-weighted
+    /// average of the reports holding during it. The plug reports only when the draw changes,
+    /// so a quiet stretch keeps the last reported level (e.g. 0 W overnight) instead of
+    /// being drawn as a straight line from the report before the gap to the one after it.
+    public func powerSeries(in interval: DateInterval, step: TimeInterval = 300, now: Date = Date()) -> [PowerSample] {
+        var weighted = [TimeInterval: Double](), covered = [TimeInterval: Double]()
+        for stretch in heldPower(in: interval, now: now) {
+            var cursor = stretch.start.timeIntervalSince1970
+            let end = stretch.end.timeIntervalSince1970
+            while cursor < end {
+                let slot = (cursor / step).rounded(.down) * step
+                let until = min(slot + step, end)
+                weighted[slot, default: 0] += stretch.watts * (until - cursor)
+                covered[slot, default: 0] += until - cursor
+                cursor = until
+            }
+        }
+        return covered.keys.sorted().compactMap { slot in
+            guard let span = covered[slot], span > 0 else { return nil }
+            return PowerSample(date: Date(timeIntervalSince1970: slot), watts: (weighted[slot] ?? 0) / span)
+        }
+    }
+
+    /// Each power report holds until the next one (or `now`). Starts from the last report
+    /// before the interval, so the interval's first stretch is counted too.
+    private func heldPower(in interval: DateInterval, now: Date) -> [(start: Date, end: Date, watts: Double)] {
+        var points = power(in: interval)
+        if let before = power.last(where: { $0.date < interval.start }) {
+            points.insert(PowerSample(date: interval.start, watts: before.watts), at: 0)
+        }
+        let end = min(interval.end, now)
+        return points.indices.compactMap { index in
+            let sample = points[index]
+            let until = index + 1 < points.count ? points[index + 1].date : end
+            return until > sample.date ? (sample.date, until, sample.watts) : nil
+        }
     }
 
     private static func normalized<Sample: Hashable>(_ samples: [Sample]) -> [Sample] where Sample: HasDate {
