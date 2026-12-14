@@ -81,6 +81,15 @@ A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired 
 - **Font:** the system font stands in for the mockup's Space Grotesk for now.
 - **Haptics:** on power toggles.
 
+### App icon
+
+- **Chosen: A · Omega** (2026-12-14): a heavy geometric Ω, white on an electric-blue gradient (`#5C7FFF` → `#2F5BFF`). The five concepts are in `docs/logo/concepts.html`.
+- **Format:** an Icon Composer icon, `App/AppIcon.icon`, shared by iPhone and Mac. It holds one glass layer (`Assets/Omega.svg`, drawn on a 100-unit grid scaled to 1024 pt) over the gradient fill in `icon.json`.
+  - **Dark:** the fill turns to the dark ground (`#1D212B` → `#0B0D11`) and the Ω to `#6E8BFF`.
+  - **Tinted and clear:** the system derives these.
+  - Edit it in Icon Composer (Xcode → Open Developer Tool), or edit `icon.json` and the SVG by hand.
+- **Menu bar:** the same Ω as a template image, `OhmMark` in `Assets.xcassets`, with a heavier stroke so it holds up at 16–18 pt.
+
 ## Safe PC shutdown (phase 2, built 2026-12-14)
 
 Setup: [setup/03-pc-helper-and-tailscale.md](setup/03-pc-helper-and-tailscale.md). Code: `WindowsHelper/`, `OhmKit/Sources/OhmKit/PCHelper/`.

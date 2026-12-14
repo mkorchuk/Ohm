@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ohm — icon concepts</title>
+<style>
+  :root { --ground:#F4F5F7; --card:#fff; --ink:#0E1116; --sec:#5B6472; --acc:#2F5BFF; --line:#E4E7EC; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--ground); color:var(--ink);
+         font: 15px/1.45 -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; }
+  header { max-width:1100px; margin:0 auto; padding:40px 28px 8px; }
+  h1 { font-size:34px; letter-spacing:-0.02em; margin:0 0 6px; }
+  header p { color:var(--sec); margin:0; max-width:720px; }
+  main { max-width:1100px; margin:0 auto; padding:20px 28px 60px; display:grid; gap:18px; }
+  .card { background:var(--card); border-radius:22px; padding:22px 24px; display:grid;
+          grid-template-columns: 210px 1fr; gap:20px; align-items:center; }
+  .meta .tag { display:inline-block; font-weight:700; color:#fff; background:var(--acc);
+               border-radius:8px; padding:1px 9px; font-size:13px; margin-bottom:8px; }
+  .meta h2 { margin:0 0 6px; font-size:20px; letter-spacing:-0.01em; }
+  .meta p { margin:0; color:var(--sec); font-size:14px; }
+  .row { display:flex; gap:14px; align-items:flex-end; flex-wrap:wrap; }
+  .cell { display:flex; flex-direction:column; align-items:center; gap:8px; }
+  .cell small { color:var(--sec); font-size:11.5px; }
+  .ios { border-radius:22.4%; overflow:hidden; display:block;
+         box-shadow: 0 0 0 0.5px rgba(0,0,0,.08); }
+  .ios svg { display:block; width:100%; height:100%; }
+  .wall { padding:14px; border-radius:16px; }
+  .wall.light { background: linear-gradient(160deg,#cfd8ea,#e9e1d6); }
+  .wall.dark  { background: linear-gradient(160deg,#141821,#272033); }
+  .mac { width:112px; height:112px; display:flex; align-items:center; justify-content:center; }
+  .mac .ios { width:92px; height:92px; box-shadow: 0 6px 14px rgba(0,0,0,.22), 0 0 0 0.5px rgba(0,0,0,.1); }
+  .menubar { display:flex; flex-direction:column; gap:6px; }
+  .mb { height:26px; border-radius:7px; padding:0 10px; display:flex; align-items:center; gap:14px;
+        font-size:13px; font-weight:500; }
+  .mb.l { background:rgba(246,246,248,.95); color:#111; box-shadow:0 0 0 0.5px rgba(0,0,0,.12); }
+  .mb.d { background:#1d1e22; color:#eee; }
+  .mb .on { display:flex; align-items:center; gap:5px; }
+  .mb svg { width:16px; height:16px; display:block; }
+  .mb .faint { opacity:.55; }
+  footer { max-width:1100px; margin:0 auto; padding:0 28px 50px; color:var(--sec); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ohm — icon concepts</h1>
+  <p>Five directions in the Daylight palette (electric blue <code>#2F5BFF</code>, dark twin <code>#6E8BFF</code> on <code>#0B0D11</code>).
+     Each is shown as the iPhone icon in light, dark and tinted modes, at Spotlight size, as a Mac Dock icon, and as the
+     monochrome menu-bar glyph next to a live reading. All are a flat glyph on a background, so any of them splits cleanly
+     into Icon Composer layers for the Liquid Glass treatment.</p>
+</header>
+<main id="concepts"></main>
+<footer>Pick a letter (and any tweaks — weight, colour, a mix of two). The chosen one gets drawn at 1024 px, layered for Icon Composer, and used for the menu-bar glyph.</footer>
+
+<script>
+const MODES = {
+  light:  { bg:['#5C7FFF','#2F5BFF'], fg:'#FFFFFF', soft:'rgba(255,255,255,.18)', cut:'#3A63FF', glow:'rgba(255,255,255,.45)' },
+  dark:   { bg:['#1D212B','#0B0D11'], fg:'#6E8BFF', soft:'rgba(110,139,255,.16)', cut:'#12151B', glow:'rgba(110,139,255,.5)' },
+  tinted: { bg:['#2B2B2E','#111113'], fg:'#D9D9DE', soft:'rgba(217,217,222,.14)', cut:'#19191B', glow:'rgba(217,217,222,.4)' },
+  mono:   { bg:null, fg:'currentColor', soft:'none', cut:'none', glow:'none' },
+};
+
+// Each concept draws into a 100×100 box. `m` is a MODES entry; `mono` is the menu-bar template version.
+const CONCEPTS = [
+  {
+    key:'A', name:'Omega', blurb:'The unit itself. A heavy geometric Ω, nothing else — the most direct, and it stays crisp at every size.',
+    draw:(m, mono) => `<path d="M24 71 H40 V67 A21 21 0 1 1 60 67 V71 H76" fill="none" stroke="${m.fg}"
+       stroke-width="${mono?10:8.5}" stroke-linejoin="round" stroke-linecap="round"/>`
+  },
+  {
+    key:'B', name:'Power Ω', blurb:'Turn the Ω upside down and drop a stem through it: it becomes the ⏻ power symbol, with Ω’s feet on top. What the app does, in the unit’s shape.',
+    draw:(m, mono) => `<g fill="none" stroke="${m.fg}" stroke-width="${mono?10:8.5}" stroke-linecap="round" stroke-linejoin="round">
+       <path d="M24 34 H40 V38 A21 21 0 1 0 60 38 V34 H76"/><path d="M50 22 V52"/></g>`
+  },
+  {
+    key:'C', name:'Socket', blurb:'The Ω becomes the rim of a European wall socket, with the two pin holes inside. Reads as “plug” first, “Ohm” second — and fits more devices later.',
+    draw:(m, mono) => `${mono ? '' : `<circle cx="50" cy="48.5" r="17" fill="${m.soft}"/>`}
+       <path d="M22 72 H39 V68 A22 22 0 1 1 61 68 V72 H78" fill="none" stroke="${m.fg}" stroke-width="${mono?9:7.5}"
+       stroke-linejoin="round" stroke-linecap="round"/>
+       <circle cx="42" cy="48.5" r="${mono?5:4.6}" fill="${m.fg}"/><circle cx="58" cy="48.5" r="${mono?5:4.6}" fill="${m.fg}"/>`
+  },
+  {
+    key:'D', name:'Trace', blurb:'A thin circuit line runs edge to edge and loops into an Ω, with a glowing node where current flows. Calm and technical, like a schematic.',
+    draw:(m, mono) => mono
+      ? `<path d="M6 70 H36 V64 A17 17 0 1 1 64 64 V70 H94" fill="none" stroke="${m.fg}" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>`
+      : `<path d="M-2 68 H36 V63 A17 17 0 1 1 64 63 V68 H102" fill="none" stroke="${m.fg}" stroke-width="5" stroke-linejoin="round"/>
+         <circle cx="82" cy="68" r="10" fill="${m.glow}" opacity=".55"/><circle cx="82" cy="68" r="5.2" fill="${m.fg}"/>
+         <circle cx="18" cy="68" r="3.2" fill="${m.fg}" opacity=".7"/>`
+  },
+  {
+    key:'E', name:'⏻hm wordmark', blurb:'The name, set heavy and tight like the app’s big wattage numbers, with the “o” drawn as a power symbol. Most “brand”, least “symbol”.',
+    draw:(m, mono) => {
+      if (mono) return `<g fill="none" stroke="${m.fg}" stroke-width="10" stroke-linecap="round">
+        <path d="M33.5 27.6 A27 27 0 1 0 66.5 27.6"/><path d="M50 14 V46"/></g>`;
+      const cx = 0, cy = -9.6, r = 8.4, s = Math.sin(50*Math.PI/180)*r, c = Math.cos(50*Math.PI/180)*r;
+      return `<g class="fit" data-y="52">
+        <g fill="none" stroke="${m.fg}" stroke-width="4.8" stroke-linecap="round">
+          <path d="M${cx-s} ${cy-c} A${r} ${r} 0 1 0 ${cx+s} ${cy-c}"/><path d="M${cx} ${cy-r-2.6} V${cy-1.5}"/></g>
+        <text x="12" y="0" fill="${m.fg}" font-size="33" font-weight="800" letter-spacing="-1.4"
+          font-family="-apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif">hm</text></g>`;
+    }
+  },
+];
+
+let uid = 0;
+function svg(concept, modeName) {
+  const m = MODES[modeName], mono = modeName === 'mono', id = 'g' + (uid++);
+  const bg = mono ? '' : `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${m.bg[0]}"/><stop offset="1" stop-color="${m.bg[1]}"/></linearGradient></defs>
+      <rect width="100" height="100" fill="url(#${id})"/>`;
+  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">${bg}${concept.draw(m, mono)}</svg>`;
+}
+const tile = (c, mode, size) => `<span class="ios" style="width:${size}px;height:${size}px">${svg(c, mode)}</span>`;
+
+document.getElementById('concepts').innerHTML = CONCEPTS.map(c => `
+  <section class="card">
+    <div class="meta"><span class="tag">${c.key}</span><h2>${c.name}</h2><p>${c.blurb}</p></div>
+    <div class="row">
+      <div class="cell"><div class="wall light">${tile(c,'light',96)}</div><small>iPhone · light</small></div>
+      <div class="cell"><div class="wall dark">${tile(c,'dark',96)}</div><small>dark</small></div>
+      <div class="cell"><div class="wall dark">${tile(c,'tinted',96)}</div><small>tinted</small></div>
+      <div class="cell">${tile(c,'light',40)}<small>Spotlight</small></div>
+      <div class="cell"><div class="mac">${tile(c,'light',92)}</div><small>Mac Dock</small></div>
+      <div class="cell menubar">
+        <div class="mb l"><span class="faint">Wi-Fi</span><span class="on">${svg(c,'mono')}112 W</span></div>
+        <div class="mb d"><span class="faint">Wi-Fi</span><span class="on">${svg(c,'mono')}112 W</span></div>
+        <small>menu bar</small>
+      </div>
+    </div>
+  </section>`).join('');
+
+// Centre the wordmark horizontally once the font has laid out.
+function fitAll() {
+  document.querySelectorAll('g.fit').forEach(g => {
+    g.removeAttribute('transform');
+    const b = g.getBBox();
+    g.setAttribute('transform', `translate(${50 - (b.x + b.width/2)} ${+g.dataset.y + 4})`);
+  });
+}
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(fitAll);
+</script>
+</body>
+</html>

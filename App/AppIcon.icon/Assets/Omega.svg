@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Concept A "Omega": drawn on a 100-unit grid, scaled to the 1024 pt icon canvas. -->
+  <g transform="scale(10.24)">
+    <path d="M24 71 H40 V67 A21 21 0 1 1 60 67 V71 H76" fill="none" stroke="#FFFFFF" stroke-width="8.5" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+</svg>

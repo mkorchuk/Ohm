@@ -10,13 +10,13 @@ enum MenuBarRefresh {
     static let open: Duration = .seconds(5)
 }
 
-/// The status-item label: a bolt plus the combined draw, e.g. "⚡ 92 W".
+/// The status-item label: the Ohm mark plus the combined draw, e.g. "Ω 92 W".
 struct MenuBarLabel: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: "bolt.fill")
+            Image("OhmMark")
             if let watts = model.totalWatts {
                 Text("\(watts.formatted(.number.precision(.fractionLength(0)))) W")
                     .monospacedDigit()
