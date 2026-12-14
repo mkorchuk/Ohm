@@ -10,6 +10,7 @@ struct HomeView: View {
 
     @State private var showingAdd = false
     @State private var showingSettings = false
+    @State private var showingSetup = false
     @State private var themeButtonCenter: CGPoint?
     @State private var pendingCut: SmartDevice?
     @State private var busyDevice: String?
@@ -46,6 +47,11 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showingSettings) {
                 SettingsView().macSheetSize(height: 620).preferredColorScheme(theme.appearance.colorScheme ?? scheme)
+            }
+            .sheet(isPresented: $showingSetup) {
+                NavigationStack { TuyaSetupView(showsCancel: true) }
+                    .macSheetSize(height: 620)
+                    .preferredColorScheme(theme.appearance.colorScheme ?? scheme)
             }
             .confirmationDialog(
                 "The PC is still running",
@@ -114,8 +120,8 @@ struct HomeView: View {
                 symbol: "key.horizontal",
                 title: "Connect Tuya",
                 message: "Add your Tuya Access ID and Secret to reach your devices.",
-                actionTitle: "Open Settings"
-            ) { showingSettings = true }
+                actionTitle: "Set Up"
+            ) { showingSetup = true }
         } else if model.devices.isEmpty {
             EmptyStateView(
                 symbol: "powerplug.fill",
