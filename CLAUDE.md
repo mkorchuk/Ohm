@@ -62,6 +62,7 @@ Tests use Swift Testing (`import Testing`, `@Test`, `#expect`), not XCTest.
 - **Mac menu bar:** `MenuBarExtra` (`App/Views/MenuBar.swift`, macOS only) next to a single main `Window`. The label polls every 5 min, the open popover every 5 s. Sheets on the Mac need `.macSheetSize()`, or a `List` inside them renders empty.
 - **Concurrency:** the app target uses `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`.
 - **Look:** direction "C · Daylight" (see `docs/design.md`), with light and dark palettes in `App/Theme/Palette.swift`. Views read colours from `@Environment(\.palette)`. Shared pieces live in `App/Views/Components.swift`. Theme changes go through `ThemeController.switchTo`, which plays the circular reveal (`ThemeTransition`).
+- **Icon:** `App/AppIcon.icon` is an Icon Composer icon (one Ω layer over a gradient; see "App icon" in `docs/design.md`). `project.yml` registers the `icon` file type so XcodeGen adds the folder as one resource. The menu-bar Ω is the template image `OhmMark`.
 
 ## Facts about the real plug
 

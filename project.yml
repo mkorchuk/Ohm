@@ -6,6 +6,11 @@ options:
     iOS: "27.0"
     macOS: "27.0"
   createIntermediateGroups: true
+  fileTypes:
+    # Icon Composer icons are folders that Xcode treats as one file.
+    icon:
+      file: true
+      buildPhase: resources
 
 packages:
   OhmKit:
