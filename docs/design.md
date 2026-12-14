@@ -43,7 +43,8 @@ A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired 
   - `add_ele` for energy.
 
   The codes and scales are read from the device's specification at runtime, not hard-coded.
-- **Credentials** (Access ID, Access Secret, data center) are entered once in Settings. They're stored in the Keychain with iCloud sync, so the iPhone and the Mac share them.
+- **Credentials** (Access ID, Access Secret, data center) are entered once, on the "Connect Tuya" setup screen that the home screen offers while Ohm has none. "Connect" checks them with Tuya before saving, so wrong keys never reach the Keychain. They're stored in the Keychain with iCloud sync, so the iPhone and the Mac share them.
+  - Settings shows only the connection status and data center. Tapping it asks for Face ID, Touch ID or the device passcode (every time), then opens the Tuya account page: masked Access ID, Test Connection, Replace Keys and Forget Credentials. A device with no passcode at all (like a fresh simulator) is let through.
 - **Live state** comes from polling the plug's status every ~3 s while a device screen is visible.
 
 ## App structure
@@ -141,6 +142,8 @@ Setup: [setup/03-pc-helper-and-tailscale.md](setup/03-pc-helper-and-tailscale.md
      - **Source:** the device report logs (`/v2.0/cloud/thing/{id}/report-logs`). These work with the services we have; Tuya's statistics API (`/v1.0/devices/{id}/statistics/...`) is a separate, unsubscribed service.
      - **Data:** `cur_power` gives the power curve. `add_ele` is reported every ~30 min as the energy used since the previous report, and summing it gives kWh per hour or day.
      - **Caching:** Tuya keeps logs for a limited time, so the app caches them on-device and fetches only what's new.
+     - **Power curve and average:** the plug reports `cur_power` only when the draw changes, so each report holds until the next one. The curve is drawn from 5-minute time-weighted slots of those held values (`UsageHistory.powerSeries`), so a quiet stretch such as 0 W overnight shows as flat, not as a line drawn across the gap. "avg W on" is time-weighted over only the time the PC was on (15 W or more, the same rule as "PC on"), so hours with it off don't pull it down.
+     - **Scrubbing:** sliding a finger sideways along a chart reads it. On the energy bars the selection follows the finger, the header shows that hour's or day's kWh, and the bar stays selected after lifting (tap it again to clear). On the power curve a line and dot follow the finger, the card header shows "time · W", and both clear on lift. Only a sideways start scrubs, so a vertical swipe on a chart still scrolls the page.
    - **Timer** is the plug's own countdown (`countdown_1`). When it hits zero the plug flips its switch. Starting an "off" countdown while the PC runs asks first, like the power button.
 7. **Mac menu-bar item** (built 2026-12-12):
    - The label shows a bolt and the combined watts. The popover shows the total, each device with its switch, state and "kWh today", plus Open Ohm and Quit.

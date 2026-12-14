@@ -70,6 +70,7 @@ WindowsHelper (the .NET 10 SDK is the keg-only Homebrew `dotnet@10`; prefix comm
 - **`AppModel`** (`@Observable`, injected through the environment) owns the credentials and the `TuyaClient`:
   - It looks for credentials in the Keychain first, then the Debug dev file.
   - It keeps the home-screen device list, stored as `[SmartDevice]` JSON in UserDefaults.
+- **Tuya credentials** are entered on `TuyaSetupView` (from the home screen's empty state) and managed on `TuyaAccountView`, which Settings opens only after `OwnerAuthentication.unlock` (Face ID / Touch ID / passcode). Settings itself never shows the keys.
 - **"Add device"** means picking from `linkedDevices()` in the Smart Life account. Pairing hardware happens in Smart Life, not in Ohm.
 - **`PlugModel`** is created per plug screen. `poll()` runs in `.task`, so leaving the screen cancels it. It refreshes every 3 s.
 - **Safe shutdown:**
@@ -77,6 +78,7 @@ WindowsHelper (the .NET 10 SDK is the keg-only Homebrew `dotnet@10`; prefix comm
   - Helper links are stored per device in the synced Keychain (`PCHelperStore`; `KeychainItem` is shared with the Tuya credentials).
   - "Shut Down PC" is offered wherever a running PC's plug can be switched off: `PlugDetailView`, `HomeView` and `MenuBar`.
   - Pairing links arrive through `OhmApp.onOpenURL` → `pendingPairing` → `PairHelperSheet`. Keep that sheet on `HomeView`'s `NavigationStack`, not inside it, or navigation freezes while a plug screen is open.
+- **Usage charts:** `chartScrub` (`App/Views/ChartScrub.swift`) reports a finger sliding along a chart. On iOS it's a pan that only begins sideways, so vertical swipes still scroll.
 - **Mac menu bar:** `MenuBarExtra` (`App/Views/MenuBar.swift`, macOS only) next to a single main `Window`. The label polls every 5 min, the open popover every 5 s. Sheets on the Mac need `.macSheetSize()`, or a `List` inside them renders empty.
 - **Concurrency:** the app target uses `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`.
 - **Look:** direction "C · Daylight" (see `docs/design.md`), with light and dark palettes in `App/Theme/Palette.swift`. Views read colours from `@Environment(\.palette)`. Shared pieces live in `App/Views/Components.swift`. Theme changes go through `ThemeController.switchTo`, which plays the circular reveal (`ThemeTransition`).

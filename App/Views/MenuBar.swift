@@ -84,7 +84,7 @@ struct MenuBarView: View {
 
     @ViewBuilder private var content: some View {
         if !model.isConfigured {
-            message("Connect your Tuya account in Ohm's settings to see your devices.")
+            message("Set up your Tuya account in the Ohm window to see your devices.")
         } else if model.devices.isEmpty {
             message("No devices yet. Add one in the Ohm window.")
         } else {

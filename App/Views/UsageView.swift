@@ -3,7 +3,7 @@ import OhmKit
 import SwiftUI
 
 /// Energy and power history for one device: a bar chart of kWh, the power curve for
-/// today, and average / peak / time the PC was on.
+/// today, and average while on / peak / time the PC was on.
 struct UsageView: View {
     @Environment(\.palette) private var palette
     let usage: UsageModel
@@ -17,6 +17,8 @@ struct UsageView: View {
     /// Start of the tapped bar's hour/day; tap it again to clear.
     @State private var selectedBar: Date?
     @State private var appeared = false
+    /// Where a finger is on the power curve while it slides along it.
+    @State private var scrubDate: Date?
 
     private var calendar: Calendar { .current }
 
@@ -43,7 +45,7 @@ struct UsageView: View {
         return Snapshot(
             buckets: history.energyBuckets(by: bucketUnit, in: interval),
             stats: history.stats(in: interval),
-            powerPoints: range == .today ? Self.fiveMinuteAverages(history.power(in: interval)) : [],
+            powerPoints: range == .today ? history.powerSeries(in: interval) : [],
             hasEnergy: history.latestEnergyDate != nil
         )
     }
@@ -76,7 +78,10 @@ struct UsageView: View {
         #endif
         .task { await usage.refreshIfNeeded() }
         .refreshable { await usage.refresh() }
-        .onChange(of: range) { selectedBar = nil }
+        .onChange(of: range) {
+            selectedBar = nil
+            scrubDate = nil
+        }
         .onAppear { withAnimation(.spring(duration: 0.8, bounce: 0.2).delay(0.1)) { appeared = true } }
         .sensoryFeedback(.selection, trigger: selectedBar)
     }
@@ -99,6 +104,13 @@ struct UsageView: View {
             let end = calendar.date(byAdding: bucketUnit, value: 1, to: bucket.start) ?? bucket.start
             return (bucket.start..<end).contains(date)
         }
+    }
+
+    /// Like `bucket(containing:)`, but a date before the first or after the last bucket gets that end bucket.
+    private func nearestBucket(to date: Date, in buckets: [EnergyBucket]) -> EnergyBucket? {
+        if let match = bucket(containing: date, in: buckets) { return match }
+        guard let first = buckets.first else { return nil }
+        return date < first.start ? first : buckets.last
     }
 
     private func selectedBucket(_ data: Snapshot) -> EnergyBucket? {
@@ -145,14 +157,19 @@ struct UsageView: View {
                     GeometryReader { geometry in
                         Rectangle().fill(.clear).contentShape(Rectangle())
                             .gesture(SpatialTapGesture().onEnded { tap in
-                                guard let plot = proxy.plotFrame else { return }
-                                let x = tap.location.x - geometry[plot].origin.x
-                                guard let date: Date = proxy.value(atX: x),
+                                guard let date = plotDate(at: tap.location.x, proxy: proxy, geometry: geometry),
                                       let tapped = bucket(containing: date, in: data.buckets) else { return }
                                 withAnimation(.snappy) {
                                     selectedBar = selectedBar == tapped.start ? nil : tapped.start
                                 }
                             })
+                            // Slide along the bars: the selection follows the finger and stays after lifting.
+                            .chartScrub(onChanged: { location in
+                                guard let date = plotDate(at: location.x, proxy: proxy, geometry: geometry, clamped: true),
+                                      let under = nearestBucket(to: date, in: data.buckets),
+                                      under.start != selectedBar else { return }
+                                withAnimation(.snappy) { selectedBar = under.start }
+                            }, onEnded: {})
                     }
                 }
                 .chartXAxis { xAxis }
@@ -171,6 +188,16 @@ struct UsageView: View {
                 }
             }
         }
+    }
+
+    /// The date under `x` (in the overlay's coordinates). With `clamped`, a point past either edge
+    /// of the plot reads as the edge, so dragging off the chart keeps the first or last value.
+    private func plotDate(at x: CGFloat, proxy: ChartProxy, geometry: GeometryProxy, clamped: Bool = false) -> Date? {
+        guard let plot = proxy.plotFrame else { return nil }
+        let frame = geometry[plot]
+        var plotX = x - frame.origin.x
+        if clamped { plotX = min(max(plotX, 0), max(frame.width - 1, 0)) }
+        return proxy.value(atX: plotX)
     }
 
     private func barColor(for bucket: EnergyBucket, selected: EnergyBucket?) -> Color {
@@ -203,23 +230,23 @@ struct UsageView: View {
 
     // MARK: Power curve (today)
 
-    /// Five-minute averages: plenty for a phone-width chart, and far fewer marks than raw reports.
-    private static func fiveMinuteAverages(_ raw: [PowerSample]) -> [PowerSample] {
-        let grouped = Dictionary(grouping: raw) { sample in
-            Date(timeIntervalSince1970: (sample.date.timeIntervalSince1970 / 300).rounded(.down) * 300)
-        }
-        return grouped
-            .map { PowerSample(date: $0.key, watts: $0.value.map(\.watts).reduce(0, +) / Double($0.value.count)) }
-            .sorted { $0.date < $1.date }
-    }
-
     private func powerCard(_ data: Snapshot) -> some View {
         Card(radius: 24, padding: 16) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Power")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(palette.secondary)
                 let points = data.powerPoints
+                let scrubbed = scrubDate.flatMap { points.nearest(to: $0) }
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Power")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(palette.secondary)
+                    Spacer()
+                    if let scrubbed {
+                        Text("\(scrubbed.date.formatted(.dateTime.hour().minute())) · \(scrubbed.watts.formatted(.number.precision(.fractionLength(0)))) W")
+                            .font(.system(size: 15, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(palette.text)
+                    }
+                }
                 Chart {
                     ForEach(points, id: \.date) { point in
                         AreaMark(x: .value("Time", point.date), y: .value("W", appeared ? point.watts : 0))
@@ -233,18 +260,35 @@ struct UsageView: View {
                             .foregroundStyle(palette.accent)
                             .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
                     }
-                    if let average = data.stats.averageWatts {
+                    if let scrubbed {
+                        RuleMark(x: .value("Time", scrubbed.date))
+                            .foregroundStyle(palette.secondary.opacity(0.6))
+                            .lineStyle(StrokeStyle(lineWidth: 1))
+                        PointMark(x: .value("Time", scrubbed.date), y: .value("W", scrubbed.watts))
+                            .symbolSize(70)
+                            .foregroundStyle(palette.accent)
+                    }
+                    if let average = data.stats.averageWattsWhileOn, scrubbed == nil {
                         RuleMark(y: .value("Average", average))
                             .foregroundStyle(palette.secondary.opacity(0.7))
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                             .annotation(position: .top, alignment: .leading) {
-                                Text("avg \(average.formatted(.number.precision(.fractionLength(0)))) W")
+                                Text("avg while on \(average.formatted(.number.precision(.fractionLength(0)))) W")
                                     .font(.caption2)
                                     .foregroundStyle(palette.secondary)
                             }
                     }
                 }
                 .chartXScale(domain: interval.start...interval.end)
+                .chartOverlay { proxy in
+                    GeometryReader { geometry in
+                        Rectangle().fill(.clear).contentShape(Rectangle())
+                            // The line and reading follow the finger and clear when it lifts.
+                            .chartScrub(onChanged: { location in
+                                scrubDate = plotDate(at: location.x, proxy: proxy, geometry: geometry, clamped: true)
+                            }, onEnded: { scrubDate = nil })
+                    }
+                }
                 .chartXAxis { xAxis }
                 .chartYAxis {
                     AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in
@@ -265,7 +309,7 @@ struct UsageView: View {
     private func tiles(_ stats: UsageStats) -> some View {
         Grid(horizontalSpacing: 10) {
             GridRow {
-                StatTile(value: stats.averageWatts, digits: 0, label: "avg W")
+                StatTile(value: stats.averageWattsWhileOn, digits: 0, label: "avg W on")
                 StatTile(value: stats.peakWatts, digits: 0, label: "peak W")
                 Card(radius: 20, padding: 14) {
                     VStack(alignment: .leading, spacing: 4) {
