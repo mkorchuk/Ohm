@@ -26,6 +26,15 @@ targets:
       - path: App
     dependencies:
       - package: OhmKit
+    # Merged with the generated Info.plist. Adds the ohm:// scheme for the PC helper's pairing QR code.
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: com.maxkorchuk.ohm.pairing
+            CFBundleURLSchemes: [ohm]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.maxkorchuk.ohm

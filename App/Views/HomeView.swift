@@ -53,10 +53,28 @@ struct HomeView: View {
                 titleVisibility: .visible,
                 presenting: pendingCut
             ) { device in
+                if model.canShutDownSafely(device) {
+                    Button("Shut Down PC") { model.turnPCOff(device) }
+                }
                 Button("Cut Power Anyway", role: .destructive) { Task { await setPower(false, for: device) } }
                 Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("Switching the plug off cuts power to a running PC, which can lose unsaved work. Shut Windows down first.")
+            } message: { device in
+                if model.canShutDownSafely(device) {
+                    Text("Ohm asks Windows to shut down, waits until the PC is off, then switches the plug off.")
+                } else {
+                    Text("Switching the plug off cuts power to a running PC, which can lose unsaved work. Shut Windows down first.")
+                }
+            }
+        }
+        // On the stack itself, not its root content, so a pairing link also works while a plug screen is open.
+        .sheet(isPresented: Binding(
+            get: { model.pendingPairing != nil },
+            set: { if !$0 { model.pendingPairing = nil } }
+        )) {
+            if let config = model.pendingPairing {
+                PairHelperSheet(config: config)
+                    .macSheetSize(height: 420)
+                    .preferredColorScheme(theme.appearance.colorScheme ?? scheme)
             }
         }
     }
@@ -119,7 +137,8 @@ struct HomeView: View {
                 DeviceRow(
                     device: device,
                     reading: model.readings[device.id],
-                    isBusy: busyDevice == device.id,
+                    shutdown: model.shutdowns[device.id],
+                    isBusy: busyDevice == device.id || model.isShuttingDown(device),
                     onToggle: { toggle(device) },
                     onRemove: {
                         if let index = model.devices.firstIndex(of: device) { model.removeDevices(at: [index]) }
@@ -162,6 +181,7 @@ private struct DeviceRow: View {
     @Environment(\.palette) private var palette
     let device: SmartDevice
     let reading: PlugReading?
+    let shutdown: SafeShutdown.Step?
     let isBusy: Bool
     let onToggle: () -> Void
     let onRemove: () -> Void
@@ -203,6 +223,7 @@ private struct DeviceRow: View {
 
     private var subtitle: String {
         guard device.isOnline else { return "Offline" }
+        if let shutdown { return shutdown.shortText }
         guard let reading else { return "Connecting…" }
         return ComputerPowerState(reading: reading).summary(watts: reading.powerWatts)
     }

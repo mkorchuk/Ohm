@@ -15,6 +15,7 @@ final class AppModel {
     init() {
         loadCredentials()
         loadDevices()
+        loadHelpers()
     }
 
     var isConfigured: Bool { client != nil }
@@ -120,5 +121,99 @@ final class AppModel {
         if let data = try? JSONEncoder().encode(devices) {
             UserDefaults.standard.set(data, forKey: Self.devicesKey)
         }
+    }
+
+    // MARK: PC helper (safe shutdown)
+
+    /// Helper links by device ID. Keychain links win over the Debug dev file.
+    private(set) var helpers: [String: PCHelperConfig] = [:]
+    private var devHelper: (deviceID: String, config: PCHelperConfig)?
+
+    /// The latest step of each running (or just finished) "Turn PC off".
+    private(set) var shutdowns: [String: SafeShutdown.Step] = [:]
+    @ObservationIgnored private var shutdownTasks: [String: Task<Void, Never>] = [:]
+
+    /// A pairing link the app was opened with, waiting for the user to pick its plug.
+    var pendingPairing: PCHelperConfig?
+
+    func helper(for device: SmartDevice) -> PCHelperConfig? {
+        helpers[device.id] ?? (devHelper?.deviceID == device.id ? devHelper?.config : nil)
+    }
+
+    func helperSource(for device: SmartDevice) -> CredentialSource {
+        if helpers[device.id] != nil { return .keychain }
+        return devHelper?.deviceID == device.id ? .devFile : .none
+    }
+
+    func setHelper(_ config: PCHelperConfig, for device: SmartDevice) throws {
+        var updated = helpers
+        updated[device.id] = config
+        try PCHelperStore.save(updated)
+        helpers = updated
+    }
+
+    func removeHelper(for device: SmartDevice) {
+        var updated = helpers
+        updated[device.id] = nil
+        try? PCHelperStore.save(updated)
+        helpers = updated
+    }
+
+    private func loadHelpers() {
+        helpers = PCHelperStore.load()
+        devHelper = PCHelperStore.loadDevHelper()
+    }
+
+    /// Safe shutdown needs a helper, plus a plug that switches and measures watts.
+    func canShutDownSafely(_ device: SmartDevice) -> Bool {
+        helper(for: device) != nil
+            && device.capabilities.isSuperset(of: [.switchable, .metering])
+    }
+
+    func isShuttingDown(_ device: SmartDevice) -> Bool {
+        guard let step = shutdowns[device.id] else { return false }
+        return !step.isFinished
+    }
+
+    /// Asks Windows to shut down, waits for the watts to drop, then switches the plug off.
+    /// Runs here rather than in a view, so leaving the screen doesn't stop it.
+    func turnPCOff(_ device: SmartDevice) {
+        guard let client, let config = helper(for: device), !isShuttingDown(device) else { return }
+        let deviceID = device.id
+        let helper = PCHelperClient(config: config)
+        let dependencies = SafeShutdown.Dependencies(
+            readPlug: { PlugReading(dataPoints: try await client.deviceStatus(deviceID)) },
+            helperStatus: { try await helper.status() },
+            requestShutdown: { try await helper.shutdown() },
+            cutPower: { try await client.setSwitch(false, deviceID: deviceID) }
+        )
+
+        shutdowns[deviceID] = .checkingPlug
+        shutdownTasks[deviceID] = Task {
+            let background = BackgroundTime(name: "Safe PC shutdown") {
+                // Out of background time: stop waiting. The plug stays on.
+                self.shutdownTasks[deviceID]?.cancel()
+            }
+            defer { background.end() }
+
+            let result = await SafeShutdown.run(dependencies) { step in
+                await MainActor.run { self.shutdowns[deviceID] = step }
+            }
+            if result == .poweredOff || result == .alreadyOff {
+                readings[deviceID]?.isOn = false
+            }
+            shutdownTasks[deviceID] = nil
+        }
+    }
+
+    /// Stops waiting for the PC. Never cuts the plug.
+    func cancelShutdown(_ device: SmartDevice) {
+        shutdownTasks[device.id]?.cancel()
+    }
+
+    /// Hides a finished shutdown's result.
+    func clearShutdown(_ device: SmartDevice) {
+        guard !isShuttingDown(device) else { return }
+        shutdowns[device.id] = nil
     }
 }

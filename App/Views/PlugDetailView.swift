@@ -6,10 +6,20 @@ struct PlugDetailView: View {
     @Environment(AppModel.self) private var app
     @State var model: PlugModel
     @State private var confirmingCut = false
+    @State private var confirmingShutdown = false
     @State private var showingTimer = false
+    @State private var showingBIOSNote = false
+    @State private var helperReach: HelperReach = .unknown
+    @AppStorage("pcHelper.biosNoteShown") private var biosNoteShown = false
+
+    enum HelperReach: Equatable { case unknown, reachable(String), unreachable }
 
     private var isOn: Bool { model.reading?.isOn ?? false }
     private var metering: Bool { model.device.capabilities.contains(.metering) }
+    private var device: SmartDevice { model.device }
+    private var canShutDown: Bool { app.canShutDownSafely(device) }
+    private var shutdownStep: SafeShutdown.Step? { app.shutdowns[device.id] }
+    private var shuttingDown: Bool { app.isShuttingDown(device) }
 
     var body: some View {
         ScrollView {
@@ -31,6 +41,15 @@ struct PlugDetailView: View {
                             StatTile(value: usage?.todayKWh(), digits: 2, label: "kWh today")
                         }
                     }
+                }
+
+                if let shutdownStep {
+                    ShutdownProgressCard(
+                        step: shutdownStep,
+                        onCancel: { app.cancelShutdown(device) },
+                        onDismiss: { withAnimation(.snappy) { app.clearShutdown(device) } }
+                    )
+                    .transition(.opacity.combined(with: .move(edge: .top)))
                 }
 
                 VStack(spacing: 10) {
@@ -56,6 +75,14 @@ struct PlugDetailView: View {
                         }
                         .buttonStyle(.plain)
                     }
+                    if device.capabilities.isSuperset(of: [.switchable, .metering]) {
+                        NavigationLink {
+                            PCHelperView(device: device)
+                        } label: {
+                            row(title: "PC helper", detail: helperText, systemImage: "desktopcomputer")
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
 
                 if let error = model.lastError {
@@ -77,11 +104,15 @@ struct PlugDetailView: View {
         .background(palette.background.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) {
             if model.device.capabilities.contains(.switchable) {
-                PowerCapsule(isOn: isOn, isBusy: model.isSending || model.reading == nil) {
+                PowerCapsule(isOn: isOn, isBusy: model.isSending || model.reading == nil || shuttingDown) {
                     if isOn && model.computerState == .running {
-                        confirmingCut = true
+                        if canShutDown { confirmingShutdown = true } else { confirmingCut = true }
                     } else {
-                        Task { await model.setPower(!isOn) }
+                        let turningOn = !isOn
+                        Task {
+                            await model.setPower(turningOn)
+                            if turningOn && canShutDown && !biosNoteShown { showingBIOSNote = true }
+                        }
                     }
                 }
                 .padding(.horizontal, 20)
@@ -101,8 +132,26 @@ struct PlugDetailView: View {
         .task { await model.poll() }
         .task { await model.loadSchedules() }
         .task { await usage?.refreshIfNeeded() }
+        .task(id: app.helper(for: device)) { await checkHelper() }
+        .onChange(of: shutdownStep) { _, step in
+            // Show the plug's new state as soon as the flow ends.
+            if step?.isFinished == true { Task { await model.refresh() } }
+        }
+        .animation(.snappy, value: shutdownStep)
         .sheet(isPresented: $showingTimer) { TimerSheet(model: model).macSheetSize(height: 480) }
         .refreshable { await model.refresh() }
+        .confirmationDialog("The PC is still running", isPresented: $confirmingShutdown, titleVisibility: .visible) {
+            Button("Shut Down PC") { app.turnPCOff(device) }
+            Button("Cut Power Anyway", role: .destructive) { Task { await model.setPower(false) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Ohm asks Windows to shut down, waits until the PC is off, then switches the plug off. If Windows doesn't shut down, the plug stays on.")
+        }
+        .alert("One-time PC setup", isPresented: $showingBIOSNote) {
+            Button("OK") { biosNoteShown = true }
+        } message: {
+            Text("For the PC to start when the plug turns on, set \"Restore on AC Power Loss\" to \"Power On\" in its BIOS settings.")
+        }
         .confirmationDialog("The PC is still running", isPresented: $confirmingCut, titleVisibility: .visible) {
             Button("Cut Power Anyway", role: .destructive) { Task { await model.setPower(false) } }
             Button("Cancel", role: .cancel) {}
@@ -116,6 +165,29 @@ struct PlugDetailView: View {
     private func usageText(_ usage: UsageModel) -> String {
         guard let today = usage.todayKWh() else { return usage.state == .loading ? "…" : "History" }
         return "\(today.formatted(.number.precision(.fractionLength(2)))) kWh today"
+    }
+
+    private var helperText: String {
+        guard app.helper(for: device) != nil else { return "Set up" }
+        switch helperReach {
+        case .unknown: return "…"
+        case .reachable(let host): return host
+        case .unreachable: return "Not reachable"
+        }
+    }
+
+    /// One status call per visit, so the row can say whether the PC answers.
+    private func checkHelper() async {
+        guard let config = app.helper(for: device) else {
+            helperReach = .unknown
+            return
+        }
+        helperReach = .unknown
+        if let status = try? await PCHelperClient(config: config).status() {
+            helperReach = .reachable(status.hostname)
+        } else if !Task.isCancelled {
+            helperReach = .unreachable
+        }
     }
 
     private var schedulesText: String {

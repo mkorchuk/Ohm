@@ -1,3 +1,4 @@
+import OhmKit
 import SwiftUI
 
 @main
@@ -26,6 +27,10 @@ struct OhmApp: App {
 
     private func root(@ViewBuilder _ content: () -> some View) -> some View {
         ThemedRoot { content() }
+            .onOpenURL { url in
+                // ohm://pair-helper?url=…&token=… from the helper's QR code.
+                if let config = PCHelperConfig(pairingURL: url) { model.pendingPairing = config }
+            }
             .environment(model)
             .environment(theme)
             .preferredColorScheme(theme.appearance.colorScheme)

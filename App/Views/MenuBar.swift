@@ -93,11 +93,19 @@ struct MenuBarView: View {
                     device: device,
                     reading: model.readings[device.id],
                     todayKWh: model.usage(for: device)?.todayKWh(),
-                    isBusy: busyDevice == device.id,
+                    shutdown: model.shutdowns[device.id],
+                    canShutDown: model.canShutDownSafely(device),
+                    isBusy: busyDevice == device.id || model.isShuttingDown(device),
                     isConfirming: pendingCut == device.id,
                     onToggle: { toggle(device) },
+                    onShutDown: {
+                        withAnimation(.snappy) { pendingCut = nil }
+                        model.turnPCOff(device)
+                    },
                     onConfirmCut: { Task { await setPower(false, for: device) } },
-                    onCancelCut: { withAnimation(.snappy) { pendingCut = nil } }
+                    onCancelCut: { withAnimation(.snappy) { pendingCut = nil } },
+                    onStopShutdown: { model.cancelShutdown(device) },
+                    onClearShutdown: { withAnimation(.snappy) { model.clearShutdown(device) } }
                 )
             }
         }
@@ -156,11 +164,16 @@ private struct MenuDeviceRow: View {
     let device: SmartDevice
     let reading: PlugReading?
     let todayKWh: Double?
+    let shutdown: SafeShutdown.Step?
+    let canShutDown: Bool
     let isBusy: Bool
     let isConfirming: Bool
     let onToggle: () -> Void
+    let onShutDown: () -> Void
     let onConfirmCut: () -> Void
     let onCancelCut: () -> Void
+    let onStopShutdown: () -> Void
+    let onClearShutdown: () -> Void
 
     var body: some View {
         Card(radius: 18, padding: 12) {
@@ -195,6 +208,10 @@ private struct MenuDeviceRow: View {
                     confirmation
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
+                if let shutdown {
+                    shutdownStatus(shutdown)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
             }
         }
     }
@@ -205,9 +222,34 @@ private struct MenuDeviceRow: View {
         return ComputerPowerState(reading: reading).summary(watts: reading.powerWatts)
     }
 
+    private func shutdownStatus(_ step: SafeShutdown.Step) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                if !step.isFinished { ProgressView().controlSize(.mini) }
+                Text(step.shortText)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.text)
+                    .contentTransition(.numericText())
+                Spacer()
+                Button(step.isFinished ? "OK" : "Stop", action: step.isFinished ? onClearShutdown : onStopShutdown)
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.accent)
+            }
+            if case .finished(.failed(let failure)) = step, failure != .cancelled {
+                Text(failure.message)
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
     private var confirmation: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("The PC is still running. Switching off cuts its power, which can lose unsaved work.")
+            Text(canShutDown
+                 ? "The PC is still running. Shut Windows down first, or cut its power and risk unsaved work."
+                 : "The PC is still running. Switching off cuts its power, which can lose unsaved work.")
                 .font(.system(size: 12))
                 .foregroundStyle(palette.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -217,6 +259,11 @@ private struct MenuDeviceRow: View {
                 Spacer()
                 Button("Cut Power", role: .destructive, action: onConfirmCut)
                     .foregroundStyle(.red)
+                if canShutDown {
+                    Button("Shut Down PC", action: onShutDown)
+                        .keyboardShortcut(.defaultAction)
+                        .foregroundStyle(palette.accent)
+                }
             }
             .buttonStyle(.borderless)
             .font(.system(size: 13, weight: .semibold))
