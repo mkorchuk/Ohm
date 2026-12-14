@@ -13,3 +13,8 @@ xcuserdata/
 
 # XcodeGen output (regenerate with `xcodegen generate`)
 Ohm.xcodeproj/
+
+# Windows helper (.NET) build output
+WindowsHelper/**/bin/
+WindowsHelper/**/obj/
+WindowsHelper/publish/

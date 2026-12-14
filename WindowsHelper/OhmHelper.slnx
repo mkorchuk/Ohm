@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/OhmHelper.Core/OhmHelper.Core.csproj" />
+    <Project Path="src/OhmHelper.Service/OhmHelper.Service.csproj" />
+    <Project Path="src/OhmHelper.Tray/OhmHelper.Tray.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/OhmHelper.Core.Tests/OhmHelper.Core.Tests.csproj" />
+  </Folder>
+</Solution>
