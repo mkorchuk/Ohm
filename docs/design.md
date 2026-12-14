@@ -1,6 +1,6 @@
 # Ohm: design
 
-_Last updated: 2026-12-11_
+_Last updated: 2026-12-14_
 
 ## Why
 
@@ -17,6 +17,7 @@ A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired 
 | Architecture | The app talks to the Tuya cloud directly; there's no server of our own |
 | PC | Windows |
 | Apple account | Paid Apple Developer account (to be bought) |
+| Safe shutdown (phase 2) | A .NET 10 Windows Service plus a tray app, reached over Tailscale HTTPS (`tailscale serve`), graceful shutdown only |
 
 ## Approaches considered
 
@@ -80,15 +81,26 @@ A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired 
 - **Font:** the system font stands in for the mockup's Space Grotesk for now.
 - **Haptics:** on power toggles.
 
-## Safe PC shutdown (phase 2)
+## Safe PC shutdown (phase 2, built 2026-12-14)
 
-- **Windows helper:** a small .NET 8 tray app on the PC. It accepts a "shut down" command over **Tailscale**, a free private network across the iPhone, Mac and PC, so no ports are opened to the internet. A shared token authenticates each request.
-- **Turn PC off:**
-  1. The app sends the shutdown command to the helper.
-  2. It waits until the plug's watts drop to idle.
-  3. Only then does it switch the plug off.
-  4. If any step fails, the plug is **never** cut while the PC is still drawing load.
-- **Turn PC on:** the app switches the plug on. For the PC to start on its own, its BIOS must have **Restore on AC power loss = Power On**. The app will show this as a one-time setup note.
+Setup: [setup/03-pc-helper-and-tailscale.md](setup/03-pc-helper-and-tailscale.md). Code: `WindowsHelper/`, `OhmKit/Sources/OhmKit/PCHelper/`.
+
+- **Windows helper (`WindowsHelper/`, .NET 10):**
+  - **A Windows Service** does the shutdown. It's a service rather than a tray app because after the BIOS powers the PC on, Windows sits at the login screen, where a tray app wouldn't be running yet.
+  - **A small tray app** shows the service status and a pairing QR code.
+  - The service listens on `127.0.0.1:47123` only. **Tailscale** (a free private network across the iPhone, Mac and PC) publishes it with `tailscale serve` as `https://<pc>.<tailnet>.ts.net`, with a real certificate. No ports are opened to the internet, the LAN can't reach it, and the app needs no ATS exception.
+  - A bearer token (32 random bytes) authenticates each request.
+  - **API:** `GET /v1/status` and `POST /v1/shutdown`. A repeated shutdown request doesn't start a second one. A dry-run mode only logs.
+- **Graceful only:** the helper runs `shutdown.exe /s /t 0`, never `/f`. Any `/t` above 0 implies `/f`, so the timeout stays 0. If an app with unsaved work blocks the shutdown, the PC keeps drawing load and the plug stays on.
+- **Turn PC off** (`SafeShutdown` in OhmKit):
+  1. Read the plug. If it's already in standby (under 15 W), go straight to step 5.
+  2. Check that the helper answers.
+  3. Ask Windows to shut down.
+  4. Poll the plug every 5 s, for up to 3 min, until 2 readings in a row show standby.
+  5. Re-read the plug, and switch it off only if that fresh reading still shows standby.
+  6. If any step fails, times out or is cancelled, the plug is **never** cut. It's offered next to "Cut Power Anyway" wherever a running PC's plug can be switched off: the plug screen, the home screen and the Mac menu bar.
+- **Turn PC on:** the app switches the plug on. For the PC to start on its own, its BIOS must have **Restore on AC power loss = Power On**. The PC Helper screen explains this, and the app shows it once after the first "on" with a helper linked.
+- **Pairing:** the tray shows a QR code for `ohm://pair-helper?url=…&token=…`. Ohm opens it and asks which plug powers the PC. Links are stored per plug in the synced Keychain.
 
 ## Goals, non-goals, anti-goals
 
@@ -126,12 +138,14 @@ A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired 
    - Switching off a running PC asks first, inline in the popover.
    - **Refresh rate:** the label refreshes every 5 min while the popover is closed (to spare the Tuya quota), and every 5 s while it's open.
    - **Windows:** on the Mac the main window is a single `Window`, so Open Ohm brings it back instead of adding another; closing it leaves the app running in the menu bar.
-8. **Phase 2:** the Windows helper, Tailscale and the safe "Turn PC off" flow.
+8. **Phase 2** (built 2026-12-14): the Windows helper, Tailscale and the safe "Turn PC off" flow. See "Safe PC shutdown" above.
 
 ## Verification
 
-- **Unit tests:** `swift test` on `OhmKit`, covering signing, token refresh and decoding of real status payloads.
+- **Unit tests:**
+  - `swift test` on `OhmKit`: signing, token refresh, decoding of real status payloads, and every path of `SafeShutdown`.
+  - `dotnet test` in `WindowsHelper/`: token checks, the API and config handling.
 - **Mac:** toggle the real plug, then confirm the PC powers on, the watts update, and Smart Life shows the same state.
 - **iPhone:** run the same flows, including on mobile data with Wi-Fi off.
 - **Schedules:** create a timer 2 minutes ahead, close the app and confirm the plug switches.
-- **Phase 2:** "Turn PC off" should shut Windows down cleanly, then the watts drop, then the plug switches off. With the helper stopped, the plug must not be cut.
+- **Phase 2:** "Turn PC off" should shut Windows down cleanly, then the watts drop, then the plug switches off. With the helper stopped, or in dry-run mode, the plug must not be cut. The steps are in the [setup guide](setup/03-pc-helper-and-tailscale.md#5-test-it).

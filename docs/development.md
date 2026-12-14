@@ -11,7 +11,14 @@ Ohm/
 ├── OhmKit/                     Swift package: all logic, no UI (iOS 27 / macOS 27)
 │   ├── Sources/OhmKit/Tuya/    TuyaSigner, TuyaClient, API models
 │   ├── Sources/OhmKit/Devices/ SmartDevice, PlugReading, ComputerPowerState
+│   ├── Sources/OhmKit/PCHelper/ PCHelperClient, PCHelperConfig, SafeShutdown
 │   └── Tests/OhmKitTests/      offline tests + read-only live tests
+├── WindowsHelper/              .NET 10 Windows helper for the safe PC shutdown
+│   ├── src/OhmHelper.Core/     API, token check, config (cross-platform, tested)
+│   ├── src/OhmHelper.Service/  Windows Service (Kestrel on 127.0.0.1)
+│   ├── src/OhmHelper.Tray/     tray icon + pairing QR code (WinForms)
+│   ├── tests/                  xUnit tests (run on the Mac)
+│   └── scripts/                publish.sh (Mac), install.ps1 / uninstall.ps1 (PC)
 ├── docs/                       design, setup guides, this file
 ├── Secrets.local.example.json  template (committed, always blank)
 └── Secrets.local.json          your real keys (git-ignored, never commit)
@@ -20,7 +27,7 @@ Ohm/
 ## Secrets
 
 1. Copy `Secrets.local.example.json` to `Secrets.local.json`.
-2. Fill in `accessId`, `accessSecret`, `baseURL` and `deviceId`.
+2. Fill in `accessId`, `accessSecret`, `baseURL` and `deviceId`. Optionally, fill in `pcHelperURL` and `pcHelperToken` so Debug builds link the plug to the PC helper without pairing.
 3. Only ever edit `Secrets.local.json`. The example file is committed, so it must stay blank.
 
 The app itself will store keys in the Keychain (set in Settings). This file exists only for the live tests.
@@ -37,7 +44,14 @@ open Ohm.xcodeproj         # scheme "Ohm", run on an iPhone simulator or "My Mac
 
 Devices added on the home screen are saved in UserDefaults. The home screen polls every device every 5 s (for the total watts and the card switches); the plug screen polls its device every 3 s. The plug itself pushes new power readings to Tuya's cloud less often than that, so the watts can sit unchanged for a while.
 
-Turning the plug **off** while the PC draws load asks for confirmation first, because it cuts power to a running PC. The safe shutdown is phase 2.
+Turning the plug **off** while the PC draws load asks for confirmation first, because it cuts power to a running PC. With a PC helper linked, the choice also offers **Shut Down PC** (below).
+
+**Safe PC shutdown** (setup: [setup/03-pc-helper-and-tailscale.md](setup/03-pc-helper-and-tailscale.md)):
+- **The flow:** `SafeShutdown.run` in OhmKit drives it through injected closures (read the plug, helper status, request shutdown, cut, sleep, clock). That keeps it fully testable: `SafeShutdownTests` checks that no failure, timeout or cancellation ever calls `cutPower`.
+- **Where it runs:** `AppModel.turnPCOff` runs the flow in a task the model owns, so leaving the plug screen doesn't stop it. On iOS it asks for background time. If iOS ends the app anyway, the task is cancelled and the plug stays on. `AppModel.shutdowns[deviceID]` holds the latest step for the progress card (`ShutdownViews.swift`).
+- **Helper links:** `[deviceID: PCHelperConfig]`, stored in the synced Keychain (`PCHelperStore`, account `pcHelpers`). Debug builds also read `pcHelperURL` and `pcHelperToken` from `Secrets.local.json`, for its `deviceId`.
+- **Pairing link:** `ohm://pair-helper?url=<https url>&token=<token>`. The scheme is registered in `project.yml` (`info:` → `App/Info.plist`). `OhmApp.onOpenURL` sets `AppModel.pendingPairing`, and `HomeView` shows `PairHelperSheet`. The sheet is attached to the `NavigationStack` itself. Attached to the stack's root content, it froze navigation when a link arrived while a plug screen was open.
+- **Helper API** (`WindowsHelper/src/OhmHelper.Core/HelperApi.cs`): `GET /v1/status` and `POST /v1/shutdown`, both with a `Bearer` token. The JSON field names in `Contracts.cs` are the contract with `PCHelperClient`.
 
 **Schedules and timer:**
 - The Schedules screen lists, adds, edits, enables and deletes Tuya cloud timers through `TuyaClient` (`timers`, `addTimer`, `updateTimer`, `setTimerEnabled`, `deleteTimers`).
@@ -78,6 +92,15 @@ cd OhmKit && OHM_LIVE=1 swift test --filter LiveTuyaTests
 ```
 
 The live tests are read-only calls to the real plug. They **never** switch the plug, because that would cut power to the PC.
+
+**Windows helper** (needs the .NET 10 SDK: `brew install dotnet@10`, then put `/opt/homebrew/opt/dotnet@10/bin` on your `PATH`):
+
+```bash
+cd WindowsHelper && dotnet test        # token, API and config tests (cross-platform)
+WindowsHelper/scripts/publish.sh       # self-contained win-x64 Service + Tray → WindowsHelper/publish/OhmHelper/
+```
+
+Nothing in the tests or scripts calls a real helper's `/v1/shutdown`. On the PC, try the flow with `install.ps1 -DryRun` first.
 
 ## Facts about the PC plug (from the live API, 2026-12-11)
 
