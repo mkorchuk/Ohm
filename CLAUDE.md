@@ -16,6 +16,7 @@ There are three parts:
 App (from the repo root):
 - `xcodegen generate`: run after adding or removing files or editing `project.yml`.
 - Build and run on the iOS Simulator with scheme `Ohm`. The Claude simulator tools work with `Ohm.xcodeproj`.
+- Install on the user's iPhone over Wi-Fi (no cable): `scripts/deploy-iphone.sh` (`--release`, `--no-launch`; `OHM_DEVICE`, `OHM_TEAM`). See `docs/development.md`.
 - Mac compile check: `xcodebuild -project Ohm.xcodeproj -scheme Ohm -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build`.
 - Debug builds bundle `Secrets.local.json` as `DevSecrets.json` (a post-build script in `project.yml`), so the app connects without typing keys. Keychain credentials win over it.
 - When driving the app in the simulator, **never tap the plug's power button** unless the user asks. It's the real PC plug.

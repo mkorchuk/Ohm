@@ -40,6 +40,23 @@ xcodegen generate          # after adding/removing files or editing project.yml
 open Ohm.xcodeproj         # scheme "Ohm", run on an iPhone simulator or "My Mac"
 ```
 
+### On your iPhone, without a cable
+
+Pair the iPhone with Xcode once by cable (Window → Devices and Simulators). After that, Xcode reaches it over Wi-Fi whenever the iPhone is unlocked and on the same network as the Mac. You can then pick it as the run destination in Xcode, or run:
+
+```bash
+scripts/deploy-iphone.sh               # Debug build: build, install over Wi-Fi, launch
+scripts/deploy-iphone.sh --release     # Release build (no Secrets.local.json inside)
+scripts/deploy-iphone.sh --no-launch   # install without launching
+```
+
+How the script works:
+- **iPhone:** it picks the paired iPhone, preferring one that's connected. If more than one is paired, set `OHM_DEVICE` to the iPhone's name or UDID.
+- **Signing:** it signs with the paid team you're signed in to in Xcode. Set `OHM_TEAM` to choose another team. It passes the team to `xcodebuild` on the command line, because `project.yml` has no team and `xcodegen generate` drops whatever you picked in Xcode.
+- **Project and build files:** it generates `Ohm.xcodeproj` if it's missing, and keeps its build output in the git-ignored `.build/DerivedData`.
+
+With a paid developer account the installed app keeps working for a year. To install away from home, use TestFlight instead: Product → Archive → Distribute App → TestFlight Internal Only. An archive is a Release build, so enter the Tuya keys in the app's Settings once.
+
 **Debug builds** copy `Secrets.local.json` into the app as `DevSecrets.json` (a post-build script), so the app connects without you typing the keys in. In Settings this shows as "Connected (Secrets.local.json, Debug build)". Release builds never include the file. Keys saved in Settings go to the Keychain, and those win over the dev file.
 
 Devices added on the home screen are saved in UserDefaults. The home screen polls every device every 5 s (for the total watts and the card switches); the plug screen polls its device every 3 s. The plug itself pushes new power readings to Tuya's cloud less often than that, so the watts can sit unchanged for a while.
