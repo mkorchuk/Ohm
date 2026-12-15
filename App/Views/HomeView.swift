@@ -15,9 +15,11 @@ struct HomeView: View {
     @State private var pendingCut: SmartDevice?
     @State private var busyDevice: String?
     @State private var powerError: String?
+    /// Plug screens pushed on the stack; the list stops polling while one covers it.
+    @State private var path: [SmartDevice] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     header
@@ -35,11 +37,8 @@ struct HomeView: View {
                     PlugDetailView(model: PlugModel(device: device, client: client))
                 }
             }
-            .task(id: model.devices.map(\.id)) {
-                while !Task.isCancelled {
-                    await model.refreshReadings()
-                    try? await Task.sleep(for: .seconds(5))
-                }
+            .livePolling(every: LivePoll.home, id: model.devices.map(\.id), isPaused: !path.isEmpty) {
+                await model.refreshReadings()
             }
             // Sheets don't pick up a color-scheme change while open, so give them the choice directly.
             .sheet(isPresented: $showingAdd) {
@@ -152,8 +151,8 @@ struct HomeView: View {
                 )
             }
 
-            if let powerError {
-                Label(powerError, systemImage: "exclamationmark.triangle.fill")
+            if let error = powerError ?? model.readingsError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote)
                     .foregroundStyle(.orange)
             }

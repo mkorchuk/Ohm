@@ -59,7 +59,7 @@ With a paid developer account the installed app keeps working for a year. To ins
 
 **Debug builds** copy `Secrets.local.json` into the app as `DevSecrets.json` (a post-build script), so the app connects without you typing the keys in. In Settings this shows as "Connected (Secrets.local.json, Debug build)". Release builds never include the file. Keys saved in Settings go to the Keychain, and those win over the dev file.
 
-Devices added on the home screen are saved in UserDefaults. The home screen polls every device every 5 s (for the total watts and the card switches); the plug screen polls its device every 3 s. The plug itself pushes new power readings to Tuya's cloud less often than that, so the watts can sit unchanged for a while.
+Devices added on the home screen are saved in UserDefaults. The home screen polls every device every 30 s (for the total watts and the card switches), and pauses while a plug screen is open on top of it; the plug screen polls its device every 10 s. All polling stops when the app is in the background, slows to every 2 min on the Mac while Ohm isn't the frontmost app, and backs off after errors (see `LivePolling.swift` and `PollBackoff`). The Tuya trial caps API calls: a 3 s poll once used up the whole quota (error `28841004`). On top of that, a per-device call budget (`CallBudget`, shown in Settings) counts every Tuya call this device makes in the month. When usage runs ahead of an even pace, it lengthens all automatic polling, and once only a 3% reserve is left, it stops automatic polling until the reset day. A screen's first read, switching and pull to refresh still work. The plug itself pushes new power readings to Tuya's cloud less often than that, so the watts can sit unchanged for a while.
 
 Turning the plug **off** while the PC draws load asks for confirmation first, because it cuts power to a running PC. With a PC helper linked, the choice also offers **Shut Down PC** (below).
 
@@ -83,13 +83,13 @@ Turning the plug **off** while the PC draws load asks for confirmation first, be
 - **Fetching:**
   - With an empty cache it fetches today's power reports and 30 days of energy reports; after that, only reports newer than the cache.
   - Each API call returns at most 100 reports, and a dense day of power is about 2,500.
-  - It refreshes at most every 2 minutes, because the Tuya trial caps total API calls.
+  - It refreshes at most every 5 minutes, because the Tuya trial caps total API calls. Pull to refresh forces it.
 - **Retention:** power samples are kept for 14 days, energy for 400.
 - **The `add_ele` data point** is the energy used since the plug's *previous* report, not a running total. Sum it for totals; don't show it raw.
 
 **Mac menu bar** (`App/Views/MenuBar.swift`, macOS only):
 - `OhmApp` declares a single `Window` (id `main`) plus a `MenuBarExtra` with `.window` style on the Mac; iOS keeps a `WindowGroup`.
-- `MenuBarLabel` polls `refreshReadings()` every 5 min; `MenuBarView` polls every 5 s while open and refreshes usage through `UsageModel.refreshIfNeeded()`.
+- `MenuBarLabel` polls `refreshReadings()` every 5 min; `MenuBarView` polls every 15 s while open and refreshes usage through `UsageModel.refreshIfNeeded()`.
 - The Mac app has its own UserDefaults, so its device list is separate from the iPhone's: add the plug once on each.
 - **Mac sheets** size to their content, and a `List` has none, so sheets use `.macSheetSize()` (in `Components.swift`).
 - **Running a Mac build locally without a team:** build with `CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=` and open the `.app` from DerivedData.

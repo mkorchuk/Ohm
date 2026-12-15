@@ -12,6 +12,9 @@ final class UsageModel {
 
     let device: SmartDevice
     private let client: TuyaClient
+    /// The call budget's pacing (see `CallBudget.stretch`): stretches the wait between
+    /// automatic refreshes, or skips them when nil. Pull to refresh ignores it.
+    private let stretch: () -> Double?
 
     private(set) var history = UsageHistory()
     private(set) var state: State = .idle
@@ -24,16 +27,18 @@ final class UsageModel {
     static let keepPower: TimeInterval = 14 * 86_400
     static let keepEnergy: TimeInterval = 400 * 86_400
     /// Don't call Tuya more often than this (the trial plan caps API calls).
-    static let minimumRefreshInterval: TimeInterval = 120
+    static let minimumRefreshInterval: TimeInterval = 300
 
-    init(device: SmartDevice, client: TuyaClient) {
+    init(device: SmartDevice, client: TuyaClient, stretch: @escaping () -> Double? = { 1 }) {
         self.device = device
         self.client = client
+        self.stretch = stretch
         history = Self.loadCache(for: device.id) ?? UsageHistory()
     }
 
     func refreshIfNeeded() async {
-        if let lastRefresh, Date().timeIntervalSince(lastRefresh) < Self.minimumRefreshInterval { return }
+        guard let factor = stretch() else { return }
+        if let lastRefresh, Date().timeIntervalSince(lastRefresh) < Self.minimumRefreshInterval * factor { return }
         await refresh()
     }
 

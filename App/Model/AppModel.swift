@@ -13,6 +13,7 @@ final class AppModel {
     private static let devicesKey = "savedDevices"
 
     init() {
+        loadCallBudget()
         loadCredentials()
         loadDevices()
         loadHelpers()
@@ -47,8 +48,47 @@ final class AppModel {
     private func use(_ credentials: TuyaCredentials, source: CredentialSource) {
         self.credentials = credentials
         self.credentialSource = source
-        self.client = TuyaClient(credentials: credentials)
+        let transport = CountingTransport(URLSession.shared) { [weak self] in
+            Task { @MainActor in self?.recordCall() }
+        }
+        self.client = TuyaClient(credentials: credentials, transport: transport)
         usageModels = [:]
+    }
+
+    // MARK: API call budget
+
+    /// This device's monthly share of Tuya's API calls. Automatic refreshing slows when
+    /// usage runs ahead of it (see `CallBudget`).
+    private(set) var callBudget = CallBudget()
+    private static let callBudgetKey = "tuyaCallBudget"
+
+    /// How much to slow automatic polling right now; nil means don't poll automatically.
+    func pollingStretch() -> Double? {
+        callBudget.stretch(at: Date())
+    }
+
+    func setCallBudget(monthlyLimit: Int? = nil, resetDay: Int? = nil) {
+        if let monthlyLimit { callBudget.monthlyLimit = monthlyLimit }
+        if let resetDay { callBudget.changeResetDay(to: resetDay, at: Date()) }
+        saveCallBudget()
+    }
+
+    private func recordCall() {
+        callBudget.record(at: Date())
+        saveCallBudget()
+    }
+
+    private func loadCallBudget() {
+        guard let data = UserDefaults.standard.data(forKey: Self.callBudgetKey),
+              let saved = try? JSONDecoder().decode(CallBudget.self, from: data)
+        else { return }
+        callBudget = saved
+    }
+
+    private func saveCallBudget() {
+        if let data = try? JSONEncoder().encode(callBudget) {
+            UserDefaults.standard.set(data, forKey: Self.callBudgetKey)
+        }
     }
 
     // MARK: Usage history
@@ -59,7 +99,7 @@ final class AppModel {
     func usage(for device: SmartDevice) -> UsageModel? {
         guard let client else { return nil }
         if let existing = usageModels[device.id] { return existing }
-        let model = UsageModel(device: device, client: client)
+        let model = UsageModel(device: device, client: client) { [weak self] in self?.pollingStretch() ?? 1 }
         usageModels[device.id] = model
         return model
     }
@@ -74,13 +114,24 @@ final class AppModel {
         return watts.isEmpty ? nil : watts.reduce(0, +)
     }
 
-    func refreshReadings() async {
-        guard let client else { return }
+    /// Why the last refresh failed, for the home screen and menu bar; nil once it works.
+    private(set) var readingsError: String?
+
+    /// Reads every device once. Returns the last error, for the caller's backoff.
+    @discardableResult
+    func refreshReadings() async -> Error? {
+        guard let client else { return nil }
+        var lastError: Error?
         for device in devices {
-            if let points = try? await client.deviceStatus(device.id) {
+            do {
+                let points = try await client.deviceStatus(device.id)
                 readings[device.id] = PlugReading(dataPoints: points)
+            } catch {
+                lastError = error
             }
         }
+        readingsError = lastError.map(PlugModel.describe)
+        return lastError
     }
 
     func setPower(_ isOn: Bool, for device: SmartDevice) async throws {

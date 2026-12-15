@@ -4,10 +4,10 @@ import OhmKit
 import SwiftUI
 
 /// How often the menu bar refreshes readings. Slow while the menu is closed (only the
-/// label needs it, and the Tuya trial caps API calls); fast while it's open.
+/// label needs it, and the Tuya cloud plan caps API calls); faster while it's open.
 enum MenuBarRefresh {
     static let closed: Duration = .seconds(300)
-    static let open: Duration = .seconds(5)
+    static let open: Duration = .seconds(15)
 }
 
 /// The status-item label: the Ohm mark plus the combined draw, e.g. "Ω 92 W".
@@ -24,10 +24,7 @@ struct MenuBarLabel: View {
         }
         .accessibilityLabel(model.totalWatts.map { "Ohm, \(Int($0.rounded())) watts" } ?? "Ohm")
         .task(id: model.devices.map(\.id)) {
-            while !Task.isCancelled {
-                await model.refreshReadings()
-                try? await Task.sleep(for: MenuBarRefresh.closed)
-            }
+            await pollLoop(every: MenuBarRefresh.closed, stretch: model.pollingStretch) { await model.refreshReadings() }
         }
     }
 }
@@ -49,8 +46,8 @@ struct MenuBarView: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             content
-            if let powerError {
-                Label(powerError, systemImage: "exclamationmark.triangle.fill")
+            if let error = powerError ?? model.readingsError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote)
                     .foregroundStyle(.orange)
             }
@@ -60,10 +57,7 @@ struct MenuBarView: View {
         .frame(width: 320)
         .background(palette.background)
         .task(id: model.devices.map(\.id)) {
-            while !Task.isCancelled {
-                await model.refreshReadings()
-                try? await Task.sleep(for: MenuBarRefresh.open)
-            }
+            await pollLoop(every: MenuBarRefresh.open, stretch: model.pollingStretch) { await model.refreshReadings() }
         }
         .task(id: model.devices.map(\.id)) {
             for device in model.devices where device.capabilities.contains(.metering) {
