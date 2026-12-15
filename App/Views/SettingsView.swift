@@ -30,6 +30,10 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                 }
 
+                if model.isConfigured {
+                    CallBudgetSection()
+                }
+
                 Section("Appearance") {
                     Picker("Appearance", selection: Binding(
                         get: { theme.appearance },
@@ -79,5 +83,54 @@ struct SettingsView: View {
                 showingAccount = true
             }
         }
+    }
+}
+
+/// This device's share of the Tuya API calls: what's used, the limit and the reset day.
+private struct CallBudgetSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let budget = model.callBudget
+        let now = Date()
+        let used = budget.used(at: now)
+        let resets = budget.period(containing: now).end
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                LabeledContent("Used this month", value: "\(used.formatted()) of \(budget.monthlyLimit.formatted())")
+                ProgressView(value: min(Double(used), Double(budget.monthlyLimit)), total: Double(max(budget.monthlyLimit, 1)))
+                Text(paceText(budget.stretch(at: now), resets: resets))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Stepper(
+                "Limit: \(budget.monthlyLimit.formatted())",
+                value: Binding(get: { budget.monthlyLimit }, set: { model.setCallBudget(monthlyLimit: $0) }),
+                in: 1_000...500_000,
+                step: 1_000
+            )
+            Stepper(
+                "Resets on day \(budget.resetDay)",
+                value: Binding(get: { budget.resetDay }, set: { model.setCallBudget(resetDay: $0) }),
+                in: 1...28
+            )
+        } header: {
+            Text("Tuya API calls on this device")
+        } footer: {
+            Text("""
+            Tuya's free trial covers about \(CallBudget.packCalls.formatted()) calls a month, shared by every \
+            device using these keys, so each one gets a share. Ohm refreshes less often when this device \
+            runs ahead of its share, and stops refreshing on its own near the limit. Set the reset day to \
+            match the resource pack's quota refresh in the Tuya console.
+            """)
+        }
+    }
+
+    private func paceText(_ stretch: Double?, resets: Date) -> String {
+        let day = resets.formatted(date: .abbreviated, time: .omitted)
+        let reset = "Resets \(day)."
+        guard let stretch else { return "Automatic refreshing is paused until the reset on \(day)." }
+        guard stretch > 1.05 else { return "On pace. \(reset)" }
+        return "Ahead of pace: refreshing \(stretch.formatted(.number.precision(.fractionLength(1))))× less often. \(reset)"
     }
 }

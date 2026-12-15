@@ -13,19 +13,38 @@ enum LivePoll {
     static let home: Duration = .seconds(30)
     /// A window that's on screen while Ohm isn't the frontmost app (Mac).
     static let notFrontmost: Duration = .seconds(120)
+    /// How often to look again once the call budget has stopped automatic polling.
+    static let budgetRecheck: Duration = .seconds(900)
 }
 
 /// Calls `poll` every `interval` until the task is cancelled. `poll` returns its error,
 /// or nil on success; failures stretch the wait (see `PollBackoff`).
-func pollLoop(every interval: Duration, waitFirst: Bool = false, _ poll: () async -> Error?) async {
+///
+/// `stretch` is the call budget's pacing (`AppModel.pollingStretch`): it multiplies the
+/// wait, and nil skips polls (checking again every `budgetRecheck`). The first poll
+/// always runs, so a screen someone just opened still shows fresh data.
+func pollLoop(
+    every interval: Duration,
+    waitFirst: Bool = false,
+    stretch: () -> Double? = { 1 },
+    _ poll: () async -> Error?
+) async {
+    var mayPoll = true
     if waitFirst {
         try? await Task.sleep(for: interval)
+        mayPoll = stretch() != nil
     }
     var failures = 0
+    var delay = interval
     while !Task.isCancelled {
-        let error = await poll()
-        failures = error == nil ? 0 : failures + 1
-        try? await Task.sleep(for: PollBackoff.delay(base: interval, error: error, failures: failures))
+        if mayPoll {
+            let error = await poll()
+            failures = error == nil ? 0 : failures + 1
+            delay = PollBackoff.delay(base: interval, error: error, failures: failures)
+        }
+        let factor = stretch()
+        mayPoll = factor != nil
+        try? await Task.sleep(for: factor.map { delay * $0 } ?? LivePoll.budgetRecheck)
     }
 }
 
@@ -50,6 +69,7 @@ private struct LivePolling<ID: Equatable>: ViewModifier {
     let poll: () async -> Error?
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(AppModel.self) private var app
     @State private var isFrontmost = LivePolling.appIsActive
     @State private var hasPolled = false
 
@@ -66,7 +86,7 @@ private struct LivePolling<ID: Equatable>: ViewModifier {
             .task(id: Key(id: id, running: running, frontmost: frontmost)) {
                 guard running else { return }
                 // Coming to the front refreshes at once; dropping back just slows down.
-                await pollLoop(every: frontmost ? interval : LivePoll.notFrontmost, waitFirst: !frontmost && hasPolled) {
+                await pollLoop(every: frontmost ? interval : LivePoll.notFrontmost, waitFirst: !frontmost && hasPolled, stretch: app.pollingStretch) {
                     hasPolled = true
                     return await poll()
                 }

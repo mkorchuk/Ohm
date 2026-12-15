@@ -24,7 +24,7 @@ struct MenuBarLabel: View {
         }
         .accessibilityLabel(model.totalWatts.map { "Ohm, \(Int($0.rounded())) watts" } ?? "Ohm")
         .task(id: model.devices.map(\.id)) {
-            await pollLoop(every: MenuBarRefresh.closed) { await model.refreshReadings() }
+            await pollLoop(every: MenuBarRefresh.closed, stretch: model.pollingStretch) { await model.refreshReadings() }
         }
     }
 }
@@ -57,7 +57,7 @@ struct MenuBarView: View {
         .frame(width: 320)
         .background(palette.background)
         .task(id: model.devices.map(\.id)) {
-            await pollLoop(every: MenuBarRefresh.open) { await model.refreshReadings() }
+            await pollLoop(every: MenuBarRefresh.open, stretch: model.pollingStretch) { await model.refreshReadings() }
         }
         .task(id: model.devices.map(\.id)) {
             for device in model.devices where device.capabilities.contains(.metering) {

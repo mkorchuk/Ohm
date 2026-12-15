@@ -160,6 +160,10 @@ New projects get a **free IoT Core trial of about 1 month**. Without it, API cal
 
 📅 **Set a calendar reminder** a week before each expiry date.
 
+**API calls are capped too.** The trial includes a *Cloud Develop Base Resource Trial* pack worth $0.20 a month. Calls are billed at $3.71 per million (`CLOUD_API_FOREIGN`), which is about 54,000 calls a month. When the pack is used up its status shows **Suspended**, and every device call fails with `28841004` until the monthly refresh. You can see usage under **IoT Core → View Details → Subscribed Resources**; expand the pack to see the billing rules.
+
+Ohm keeps a budget for this. In Ohm's Settings → **Tuya API calls**, set **Resets on day** to the day of month in the pack's *Effective Date*. Each device using these keys gets its own share (27,000 by default), so the iPhone and Mac together stay within the pack.
+
 ---
 
 ## Troubleshooting

@@ -45,7 +45,7 @@ A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired 
   The codes and scales are read from the device's specification at runtime, not hard-coded.
 - **Credentials** (Access ID, Access Secret, data center) are entered once, on the "Connect Tuya" setup screen that the home screen offers while Ohm has none. "Connect" checks them with Tuya before saving, so wrong keys never reach the Keychain. They're stored in the Keychain with iCloud sync, so the iPhone and the Mac share them.
   - Settings shows only the connection status and data center. Tapping it asks for Face ID, Touch ID or the device passcode (every time), then opens the Tuya account page: masked Access ID, Test Connection, Replace Keys and Forget Credentials. A device with no passcode at all (like a fresh simulator) is let through.
-- **Live state** comes from polling the plug's status every 10 s while a device screen is visible (30 s on the home screen). Polling stops in the background and backs off after errors, because Tuya's trial plan caps API calls.
+- **Live state** comes from polling the plug's status every 10 s while a device screen is visible (30 s on the home screen). Polling stops in the background and backs off after errors, because Tuya's trial plan caps API calls. A monthly call budget per device (Settings → Tuya API calls) slows polling further if usage runs ahead, and pauses it near the limit.
 
 ## App structure
 
