@@ -129,7 +129,7 @@ struct PlugDetailView: View {
             }
             .sharedBackgroundVisibility(.hidden)
         }
-        .task { await model.poll() }
+        .livePolling(every: LivePoll.plugScreen, id: model.device.id) { await model.poll() }
         .task { await model.loadSchedules() }
         .task { await usage?.refreshIfNeeded() }
         .task(id: app.helper(for: device)) { await checkHelper() }

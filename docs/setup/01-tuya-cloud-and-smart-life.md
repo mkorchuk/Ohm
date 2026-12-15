@@ -170,6 +170,7 @@ New projects get a **free IoT Core trial of about 1 month**. Without it, API cal
 | QR scan fails or the link errors out | Unlink the app account in **Devices → Link App Account** and link again. |
 | `permission deny` in API Explorer | A service isn't authorized. Go to **Service API → Go to Authorize** and add it. |
 | `token invalid` / all calls failing | The IoT Core trial expired. See Step 8. |
+| `28841004` "IoT Core trial quota is exhausted" | The trial's API calls are used up for now. Tokens still work, but every device call fails. Extend the trial (Step 8) or wait for the quota to reset. |
 | Status shows numeric codes only | Switch the instruction mode to **DP Instruction** (Step 7). |
 | Plug is offline in the console | Check it's online in Smart Life first (2.4 GHz Wi-Fi only). |
 

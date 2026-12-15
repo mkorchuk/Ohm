@@ -72,14 +72,15 @@ WindowsHelper (the .NET 10 SDK is the keg-only Homebrew `dotnet@10`; prefix comm
   - It keeps the home-screen device list, stored as `[SmartDevice]` JSON in UserDefaults.
 - **Tuya credentials** are entered on `TuyaSetupView` (from the home screen's empty state) and managed on `TuyaAccountView`, which Settings opens only after `OwnerAuthentication.unlock` (Face ID / Touch ID / passcode). Settings itself never shows the keys.
 - **"Add device"** means picking from `linkedDevices()` in the Smart Life account. Pairing hardware happens in Smart Life, not in Ohm.
-- **`PlugModel`** is created per plug screen. `poll()` runs in `.task`, so leaving the screen cancels it. It refreshes every 3 s.
+- **`PlugModel`** is created per plug screen. The screen calls its `poll()` through `.livePolling` every 10 s, so leaving the screen stops it.
+- **Polling and the API quota:** Tuya's trial plan caps API calls, and a 3 s poll once used it all up (error 28841004, `TuyaError.isQuotaExhausted`). Repeating polls go through `.livePolling` or `pollLoop` (`App/Model/LivePolling.swift`, intervals in `LivePoll`). They stop in the background, slow to 2 min on the Mac when Ohm isn't in front, and back off after errors (`PollBackoff` in OhmKit: doubling up to 5 min, 15 min once the quota is gone). The home list pauses while a plug screen is pushed on it. Don't add a new `while` + `sleep` loop.
 - **Safe shutdown:**
   - `AppModel.turnPCOff` runs `SafeShutdown` in a task the model owns, with iOS background time, and publishes steps in `shutdowns[deviceID]`.
   - Helper links are stored per device in the synced Keychain (`PCHelperStore`; `KeychainItem` is shared with the Tuya credentials).
   - "Shut Down PC" is offered wherever a running PC's plug can be switched off: `PlugDetailView`, `HomeView` and `MenuBar`.
   - Pairing links arrive through `OhmApp.onOpenURL` → `pendingPairing` → `PairHelperSheet`. Keep that sheet on `HomeView`'s `NavigationStack`, not inside it, or navigation freezes while a plug screen is open.
 - **Usage charts:** `chartScrub` (`App/Views/ChartScrub.swift`) reports a finger sliding along a chart. On iOS it's a pan that only begins sideways, so vertical swipes still scroll.
-- **Mac menu bar:** `MenuBarExtra` (`App/Views/MenuBar.swift`, macOS only) next to a single main `Window`. The label polls every 5 min, the open popover every 5 s. Sheets on the Mac need `.macSheetSize()`, or a `List` inside them renders empty.
+- **Mac menu bar:** `MenuBarExtra` (`App/Views/MenuBar.swift`, macOS only) next to a single main `Window`. The label polls every 5 min, the open popover every 15 s. Sheets on the Mac need `.macSheetSize()`, or a `List` inside them renders empty.
 - **Concurrency:** the app target uses `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`.
 - **Look:** direction "C · Daylight" (see `docs/design.md`), with light and dark palettes in `App/Theme/Palette.swift`. Views read colours from `@Environment(\.palette)`. Shared pieces live in `App/Views/Components.swift`. Theme changes go through `ThemeController.switchTo`, which plays the circular reveal (`ThemeTransition`).
 - **Icon:** `App/AppIcon.icon` is an Icon Composer icon (one Ω layer over a gradient; see "App icon" in `docs/design.md`). `project.yml` registers the `icon` file type so XcodeGen adds the folder as one resource. The menu-bar Ω is the template image `OhmMark`.

@@ -60,6 +60,37 @@ public enum TuyaError: Error, Equatable, Sendable {
     /// The device refused a command (`result: false`).
     case commandRejected
     case invalidURL(String)
+
+    /// "IoT Core trial quota is exhausted": the cloud plan's API calls are used up.
+    /// Every device call fails until the quota resets or the plan is extended.
+    public static let quotaExhaustedCode = 28841004
+
+    public var isQuotaExhausted: Bool {
+        if case .api(Self.quotaExhaustedCode, _) = self { return true }
+        return false
+    }
+}
+
+// MARK: - Polling
+
+/// How long to wait before polling Tuya again. The cloud plan caps API calls, so polling
+/// slows down after failures instead of hammering an API that's refusing us.
+public enum PollBackoff {
+    /// The longest wait after ordinary failures (network down, plug offline, …).
+    public static let maximum: Duration = .seconds(300)
+    /// The wait once the quota is used up: it won't come back within minutes.
+    public static let quotaExhausted: Duration = .seconds(900)
+
+    /// - Parameters:
+    ///   - base: the normal interval.
+    ///   - error: the last poll's error, or nil if it succeeded.
+    ///   - failures: consecutive failed polls, counting this one.
+    public static func delay(base: Duration, error: Error?, failures: Int) -> Duration {
+        guard let error else { return base }
+        if (error as? TuyaError)?.isQuotaExhausted == true { return max(base, quotaExhausted) }
+        let doubled = base * (1 << min(max(failures, 1), 10))
+        return min(doubled, max(base, maximum))
+    }
 }
 
 // MARK: - JSON values

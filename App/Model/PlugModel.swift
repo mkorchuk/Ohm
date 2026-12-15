@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import OhmKit
 
-/// Live state for one plug screen: polls the plug while visible.
+/// Live state for one plug screen. The screen polls `refresh()` while it's visible.
 @Observable
 final class PlugModel {
     let device: SmartDevice
@@ -32,8 +32,6 @@ final class PlugModel {
 
     static let timerNotSubscribedCodes: Set<Int> = [28841101, 28841105, 28841106]
 
-    static let pollInterval: Duration = .seconds(3)
-
     init(device: SmartDevice, client: TuyaClient) {
         self.device = device
         self.client = client
@@ -43,18 +41,25 @@ final class PlugModel {
         reading.map { ComputerPowerState(reading: $0) } ?? .unknown
     }
 
-    /// Runs until the calling task is cancelled (i.e. the screen disappears).
-    func poll() async {
+    /// Specifications don't change, so fetch each one once per launch, not per screen visit.
+    private static var specifications: [String: TuyaSpecification] = [:]
+
+    /// One poll: the specification (first time only) and the plug's current state.
+    /// Returns the error, if any, for the caller's backoff.
+    func poll() async -> Error? {
         if specification == nil {
-            specification = try? await client.specification(device.id)
+            if let cached = Self.specifications[device.id] {
+                specification = cached
+            } else if let fetched = try? await client.specification(device.id) {
+                Self.specifications[device.id] = fetched
+                specification = fetched
+            }
         }
-        while !Task.isCancelled {
-            await refresh()
-            try? await Task.sleep(for: Self.pollInterval)
-        }
+        return await refresh()
     }
 
-    func refresh() async {
+    @discardableResult
+    func refresh() async -> Error? {
         do {
             let points = try await client.deviceStatus(device.id)
             let fresh = PlugReading(dataPoints: points, specification: specification)
@@ -62,8 +67,10 @@ final class PlugModel {
             lastUpdated = Date()
             lastError = nil
             trackCountdown(fresh.countdownSeconds)
+            return nil
         } catch {
             lastError = Self.describe(error)
+            return error
         }
     }
 
@@ -177,6 +184,8 @@ final class PlugModel {
 
     static func describe(_ error: Error) -> String {
         switch error {
+        case let error as TuyaError where error.isQuotaExhausted:
+            "Tuya's API call quota is used up, so Ohm can't reach your devices until it resets. To extend it, see Cloud → Cloud Services → IoT Core in the Tuya console."
         case TuyaError.api(let code, let message): "Tuya error \(code): \(message)"
         case TuyaError.http(let status): "HTTP \(status)"
         case TuyaError.commandRejected: "The plug rejected the command."

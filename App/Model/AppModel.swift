@@ -74,13 +74,24 @@ final class AppModel {
         return watts.isEmpty ? nil : watts.reduce(0, +)
     }
 
-    func refreshReadings() async {
-        guard let client else { return }
+    /// Why the last refresh failed, for the home screen and menu bar; nil once it works.
+    private(set) var readingsError: String?
+
+    /// Reads every device once. Returns the last error, for the caller's backoff.
+    @discardableResult
+    func refreshReadings() async -> Error? {
+        guard let client else { return nil }
+        var lastError: Error?
         for device in devices {
-            if let points = try? await client.deviceStatus(device.id) {
+            do {
+                let points = try await client.deviceStatus(device.id)
                 readings[device.id] = PlugReading(dataPoints: points)
+            } catch {
+                lastError = error
             }
         }
+        readingsError = lastError.map(PlugModel.describe)
+        return lastError
     }
 
     func setPower(_ isOn: Bool, for device: SmartDevice) async throws {

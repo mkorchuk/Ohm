@@ -24,7 +24,7 @@ final class UsageModel {
     static let keepPower: TimeInterval = 14 * 86_400
     static let keepEnergy: TimeInterval = 400 * 86_400
     /// Don't call Tuya more often than this (the trial plan caps API calls).
-    static let minimumRefreshInterval: TimeInterval = 120
+    static let minimumRefreshInterval: TimeInterval = 300
 
     init(device: SmartDevice, client: TuyaClient) {
         self.device = device

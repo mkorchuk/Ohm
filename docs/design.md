@@ -45,7 +45,7 @@ A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired 
   The codes and scales are read from the device's specification at runtime, not hard-coded.
 - **Credentials** (Access ID, Access Secret, data center) are entered once, on the "Connect Tuya" setup screen that the home screen offers while Ohm has none. "Connect" checks them with Tuya before saving, so wrong keys never reach the Keychain. They're stored in the Keychain with iCloud sync, so the iPhone and the Mac share them.
   - Settings shows only the connection status and data center. Tapping it asks for Face ID, Touch ID or the device passcode (every time), then opens the Tuya account page: masked Access ID, Test Connection, Replace Keys and Forget Credentials. A device with no passcode at all (like a fresh simulator) is let through.
-- **Live state** comes from polling the plug's status every ~3 s while a device screen is visible.
+- **Live state** comes from polling the plug's status every 10 s while a device screen is visible (30 s on the home screen). Polling stops in the background and backs off after errors, because Tuya's trial plan caps API calls.
 
 ## App structure
 
@@ -148,7 +148,7 @@ Setup: [setup/03-pc-helper-and-tailscale.md](setup/03-pc-helper-and-tailscale.md
 7. **Mac menu-bar item** (built 2026-12-12):
    - The label shows a bolt and the combined watts. The popover shows the total, each device with its switch, state and "kWh today", plus Open Ohm and Quit.
    - Switching off a running PC asks first, inline in the popover.
-   - **Refresh rate:** the label refreshes every 5 min while the popover is closed (to spare the Tuya quota), and every 5 s while it's open.
+   - **Refresh rate:** the label refreshes every 5 min while the popover is closed (to spare the Tuya quota), and every 15 s while it's open.
    - **Windows:** on the Mac the main window is a single `Window`, so Open Ohm brings it back instead of adding another; closing it leaves the app running in the menu bar.
 8. **Phase 2** (built 2026-12-14): the Windows helper, Tailscale and the safe "Turn PC off" flow. See "Safe PC shutdown" above.
 
