@@ -1,6 +1,6 @@
 # Ohm: design
 
-_Last updated: 2026-12-14_
+_Last updated: 2026-12-20_
 
 ## Why
 
@@ -111,6 +111,17 @@ Setup: [setup/03-pc-helper-and-tailscale.md](setup/03-pc-helper-and-tailscale.md
   6. If any step fails, times out or is cancelled, the plug is **never** cut. It's offered next to "Cut Power Anyway" wherever a running PC's plug can be switched off: the plug screen, the home screen and the Mac menu bar.
 - **Turn PC on:** the app switches the plug on. For the PC to start on its own, its BIOS must have **Restore on AC power loss = Power On**. The PC Helper screen explains this, and the app shows it once after the first "on" with a helper linked.
 - **Pairing:** the tray shows a QR code for `ohm://pair-helper?url=…&token=…`. Ohm opens it and asks which plug powers the PC. Links are stored per plug in the synced Keychain.
+
+## Planned: without Smart Life and Tuya (approved 2026-12-20, not built)
+
+The rest of this document describes Ohm as it is now. The approved next step is to pair devices inside Ohm and drop the Tuya cloud:
+
+- A Shelly plug replaces the Tuya one. Ohm sets it up over Bluetooth, and schedules run on the plug.
+- A MikroTik at home with a USB stick records the energy history, which adds a year view.
+- WireGuard replaces Tailscale for access away from home.
+- The Tuya code stays until the new route is proven, then goes.
+
+Plan, open risks and sources: [tuya-free-plan.md](tuya-free-plan.md).
 
 ## Goals, non-goals, anti-goals
 
