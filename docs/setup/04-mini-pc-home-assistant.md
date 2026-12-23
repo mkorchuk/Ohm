@@ -26,25 +26,29 @@ Once Proxmox is installed, Claude Code can do most of the server setup from the 
 
 You can also do every step yourself by following this guide.
 
-## 1. Before you buy
+## 1. When the mini PC arrives
+
+It's a used **Dell OptiPlex 7060 Micro**: i5-8500T (6 cores), 16 GB RAM, 256 GB SSD, Wi-Fi, Windows 11 Pro. Check it while you can still return it:
 
 | Check | Why |
 |---|---|
-| OptiPlex 5050 **Micro**, i5-6500T or i5-7500T | The small, low-power version |
-| **16 GB RAM** (32 GB is the maximum) | 8 GB is enough for Home Assistant, but leaves only about 2 GB for anything else |
-| SSD of **512 GB** if possible, 256 GB minimum | Years of history, plus other services |
-| 65 W Dell adapter included | It's an external power supply |
-| No BIOS password | You need to change BIOS settings |
+| It's the **Micro** (about 18 × 18 × 4 cm) | The larger 7060 versions have different parts and use more power |
+| A Dell power adapter is included, **90 W** if possible | 90 W is what this model uses with a 35 W processor. A review unit came with a 65 W one |
+| **F2** opens the BIOS without a password | You need to change settings there |
+| Windows starts and shows 16 GB of RAM and a 256 GB drive | Confirms the parts before Windows is erased |
+| Which kind of SSD it has: M.2 or 2.5-inch | The other slot is free for a second drive |
 
-Wi-Fi and Bluetooth aren't needed. You also need a USB stick, a network cable to the router, and a monitor and keyboard for the installation.
+You also need a USB stick, a network cable to the router, and a monitor and keyboard for the installation. The Wi-Fi card isn't used.
+
+**Room for more:** 16 GB of RAM is enough for Home Assistant and several small services. The official maximum is 32 GB, in 2 slots.
 
 ## 2. BIOS
 
 Copy anything you want to keep from Windows first: step 3 erases it.
 
-Press **F2** at the Dell logo and set:
+Press **F2** at the Dell logo and set the options below. The names come from the OptiPlex 5050's manual, because the 7060's couldn't be read, so they may differ slightly.
 
-- **AC Recovery** → **Power On** (the default is Power Off), so it starts by itself after a power cut
+- **AC Recovery** → **Power On** (Power Off is the default on the 5050), so it starts by itself after a power cut
 - **Deep Sleep Control** → **Disabled**
 - **Virtualization** → on
 - Boot mode → **UEFI**
@@ -99,7 +103,7 @@ These steps use the installer on the Mac. Claude Code can create the same VM ove
 
 1. On the Mac, run the **Home Assistant Installer** ([guide](https://www.home-assistant.io/installation/proxmox/)) and choose **Proxmox server**.
 2. Enter the Proxmox address and login. Compare the certificate fingerprint it shows with the one in Proxmox under **System → Certificates**.
-3. Use 4 GB of memory, a **64 GB** disk and the `vmbr0` network. Leave the rest of the SSD free for other services.
+3. Use 4 GB of memory, a **64 GB** disk and the `vmbr0` network. Leave the rest of the SSD free for other services. With Proxmox's default layout on 256 GB, expect roughly 90 GB for them.
 4. When it's done, open the address the installer shows and create your account. Set the correct **time zone**: daily totals depend on it.
 5. In Proxmox, open the VM's **Options**. Check that **Start at boot** is on, and set **Start/Shutdown order** to 1.
 

@@ -117,7 +117,7 @@ Setup: [setup/03-pc-helper-and-tailscale.md](setup/03-pc-helper-and-tailscale.md
 The rest of this document describes Ohm as it is now. The approved next step is to drop the Tuya cloud:
 
 - A Shelly Plug M Gen3 replaces the Tuya plug. Schedules run on the plug.
-- A mini PC at home (OptiPlex 5050 Micro with Proxmox) runs Home Assistant, which controls the plug and records its history. It has room for other services.
+- A mini PC at home (OptiPlex 7060 Micro with Proxmox) runs Home Assistant, which controls the plug and records its history. It has room for other services.
 - Ohm talks to Home Assistant over Tailscale and still draws all the charts, with a new year view. The PC helper doesn't change.
 - Setting up new plugs inside Ohm, over Bluetooth, comes last.
 - The Tuya code stays until the new route is proven, then goes.

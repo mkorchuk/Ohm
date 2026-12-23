@@ -1,6 +1,6 @@
 # Ohm without Smart Life and the Tuya cloud: plan
 
-_Approved 2026-12-20, revised 2026-12-23. Status: **not built**. Nothing here has been tested on hardware; it rests on documentation and user reports. Start with phase 0._
+_Approved 2026-12-20, revised 2026-12-23 (the mini PC is now a 7060, already bought). Status: **not built**. Nothing here has been tested on hardware; it rests on documentation and user reports. Start with phase 0._
 
 **What changed on 2026-12-23:** a mini PC running Home Assistant replaces the MikroTik with a USB stick, and Tailscale stays instead of WireGuard. The plug is the same model, and it's ordered.
 
@@ -20,7 +20,7 @@ No reliable way was found to pair a plug on Tuya's own firmware without Tuya's c
 | Topic | Decision | Why, and what was rejected |
 |---|---|---|
 | Plug | Shelly Plug M Gen3 (ordered) | Local control with no vendor app or account, and schedules on the plug. Reflashing the Tuya plug works only on unpatched chips and is irreversible. |
-| Home box | Dell OptiPlex 5050 Micro, used (to be bought) | Enough memory and storage for years of history and other services. The MikroTik had 64 MB of RAM and no reports of this use. |
+| Home box | Dell OptiPlex 7060 Micro, used (bought): i5-8500T, 16 GB RAM, 256 GB SSD | Newer and faster than the 5050 first planned. Enough memory and storage for years of history and other services. The MikroTik had 64 MB of RAM and no reports of this use. |
 | System | Proxmox VE, replacing the preinstalled Windows | Runs Home Assistant and later services side by side, each separate. |
 | Smart-home software | Home Assistant OS in a virtual machine | Supports Shelly and many other brands, and records history. An own server was the alternative: smaller, but every new brand would need its own code. |
 | Charts | Ohm draws all of them | Home Assistant only stores the data. |
@@ -66,8 +66,8 @@ Proxmox runs several separate systems on one machine, so later additions (file s
 
 - **One service, one container or VM.** Nothing extra goes inside the Home Assistant VM or on Proxmox itself. Each can then be updated, restarted, backed up or deleted alone.
 - **Home Assistant comes first.** It starts first after a power cut, and the others get memory and CPU limits.
-- **Memory is the main limit.** Proxmox needs about 2 GB and Home Assistant 4 GB, so 16 GB leaves about 10 GB. The 5050 Micro takes up to 32 GB in 2 slots.
-- **Storage can grow.** There is one M.2 slot and one 2.5-inch bay.
+- **Memory is the main limit.** Proxmox needs about 2 GB and Home Assistant 4 GB, so 16 GB leaves about 10 GB. The 7060 Micro officially takes up to 32 GB in 2 slots.
+- **Storage is the next limit.** After Proxmox and a 64 GB disk for Home Assistant, roughly 90 GB of the 256 GB SSD is left. There is one M.2 slot and one 2.5-inch bay, so a second drive fits.
 - **Restarting or breaking Proxmox stops everything,** Ohm included, so don't experiment on it.
 
 None of these services are part of this plan; it only leaves room for them.
@@ -166,7 +166,7 @@ None of these are built in this plan; phase 2 makes room for them.
 - **Tailscale must be on,** even at home.
 - **More to maintain:** Proxmox, Home Assistant, Tailscale and the plug's firmware. Read Home Assistant's Shelly notes before updating.
 - **Password problems on firmware 2.x.** Users reported failed logins between Home Assistant and password-protected Shelly plugs. Later versions fixed some of them; phase 0 checks this.
-- **Power use:** the similar OptiPlex 3050 Micro measured 11-14 W idle, roughly 100-120 kWh a year. No figure was found for the 5050.
+- **Power use:** a reviewer expected 9-12 W idle for a 7060 Micro with a 35 W processor like this one, roughly 80-105 kWh a year. That's an estimate: the version they measured, with a 65 W processor, used just over 18 W.
 - Shelly is still a vendor: a takeover bid was reported in September 2026. Update firmware deliberately.
 
 ## Technical notes for the build
@@ -207,13 +207,13 @@ None of these are built in this plan; phase 2 makes room for them.
 - How large the database gets, and so how long 5-minute data can be kept.
 - Whether the plug's relay holds during a firmware update.
 - Which firmware new plugs ship with, and whether its schedules accept the year field.
-- How much power the 5050 Micro uses.
+- How much power this 7060 Micro uses, and whether its BIOS names match the setup guide.
 
 ## Sources
 
 Read on 2026-12-20 and 2026-12-23.
 
-- **Mini PC:** [5050 datasheet](https://cdn.shopify.com/s/files/1/0103/2368/9529/files/Dell_OptiPlex_5050_Datasheet.pdf), [5050 Micro BIOS options](https://www.dell.com/support/manuals/en-us/optiplex-5050-micro/optiplex-5050-desktop-micro-owners-manual/system-setup-options?guid=guid-a935eac0-7338-4f49-9dbf-190f8d543af1&lang=en-us), [3050 Micro idle power](https://www.servethehome.com/dell-optiplex-3050-micro-project-tinyminimicro-guide-review/3/), [Intel network hang](https://forum.proxmox.com/threads/intel-nic-e1000e-hardware-unit-hang.106001/)
+- **Mini PC:** [7060 Micro review: specs](https://www.servethehome.com/dell-optiplex-7060-micro-tinyminimicro-at-65w-tdp-cpu-overview/2/), [power](https://www.servethehome.com/dell-optiplex-7060-micro-tinyminimicro-at-65w-tdp-cpu-overview/3/), [5050 Micro BIOS options](https://www.dell.com/support/manuals/en-us/optiplex-5050-micro/optiplex-5050-desktop-micro-owners-manual/system-setup-options?guid=guid-a935eac0-7338-4f49-9dbf-190f8d543af1&lang=en-us), [Intel network hang](https://forum.proxmox.com/threads/intel-nic-e1000e-hardware-unit-hang.106001/)
 - **Proxmox:** [requirements](https://www.proxmox.com/en/products/proxmox-virtual-environment/requirements), [releases](https://pve.proxmox.com/wiki/Roadmap), [installation](https://pve.proxmox.com/pve-docs/chapter-pve-installation.html), [repositories](https://pve.proxmox.com/wiki/Package_Repositories), [backups](https://pve.proxmox.com/pve-docs/chapter-vzdump.html)
 - **Home Assistant:** [on Proxmox](https://www.home-assistant.io/installation/proxmox/), [REST API](https://contributors.home-assistant.io/core/internals/rest-api/), [login](https://contributors.home-assistant.io/core/internals/auth-api/), [get_statistics](https://www.home-assistant.io/actions/recorder.get_statistics/), [statistics](https://contributors.home-assistant.io/data/reference/statistics/), [recorder](https://www.home-assistant.io/integrations/recorder/), [Shelly](https://www.home-assistant.io/integrations/shelly/), [`shelly.command` source](https://github.com/home-assistant/core/blob/master/homeassistant/components/shelly/services.py), [setup API source](https://github.com/home-assistant/core/blob/dev/homeassistant/components/config/config_entries.py), [Tuya](https://www.home-assistant.io/integrations/tuya/), [backups](https://www.home-assistant.io/common-tasks/general/backups/)
 - **Tailscale:** [Home Assistant app](https://github.com/hassio-addons/addon-tailscale/blob/main/tailscale/DOCS.md), [Serve](https://tailscale.com/docs/features/tailscale-serve), [key expiry](https://tailscale.com/docs/features/access-control/key-expiry)
