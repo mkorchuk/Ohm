@@ -1,6 +1,6 @@
 # Ohm: design
 
-_Last updated: 2026-12-20_
+_Last updated: 2026-12-23_
 
 ## Why
 
@@ -25,7 +25,7 @@ A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired 
   - The API keys are stored in the app's Keychain.
   - The free Tuya developer plan needs a free renewal about every 6 months.
 - **B. App + own server (e.g. a Cloudflare Worker) in front of Tuya.** This keeps the keys off the device, but it's more to deploy and maintain for a personal app.
-- **C. Home Assistant hub.** It's powerful, but it needs a machine running 24/7 at home, which is overkill for one plug.
+- **C. Home Assistant hub.** It's powerful, but it needs a machine running 24/7 at home, which is overkill for one plug. _(Reconsidered 2026-12-23: a mini PC will run at home anyway, so Home Assistant is now the planned route. See "Planned" below.)_
 
 ## How the app talks to the plug
 
@@ -112,16 +112,17 @@ Setup: [setup/03-pc-helper-and-tailscale.md](setup/03-pc-helper-and-tailscale.md
 - **Turn PC on:** the app switches the plug on. For the PC to start on its own, its BIOS must have **Restore on AC power loss = Power On**. The PC Helper screen explains this, and the app shows it once after the first "on" with a helper linked.
 - **Pairing:** the tray shows a QR code for `ohm://pair-helper?url=…&token=…`. Ohm opens it and asks which plug powers the PC. Links are stored per plug in the synced Keychain.
 
-## Planned: without Smart Life and Tuya (approved 2026-12-20, not built)
+## Planned: without Smart Life and Tuya (approved 2026-12-20, revised 2026-12-23, not built)
 
-The rest of this document describes Ohm as it is now. The approved next step is to pair devices inside Ohm and drop the Tuya cloud:
+The rest of this document describes Ohm as it is now. The approved next step is to drop the Tuya cloud:
 
-- A Shelly plug replaces the Tuya one. Ohm sets it up over Bluetooth, and schedules run on the plug.
-- A MikroTik at home with a USB stick records the energy history, which adds a year view.
-- WireGuard replaces Tailscale for access away from home.
+- A Shelly Plug M Gen3 replaces the Tuya plug. Schedules run on the plug.
+- A mini PC at home (OptiPlex 5050 Micro with Proxmox) runs Home Assistant, which controls the plug and records its history. It has room for other services.
+- Ohm talks to Home Assistant over Tailscale and still draws all the charts, with a new year view. The PC helper doesn't change.
+- Setting up new plugs inside Ohm, over Bluetooth, comes last.
 - The Tuya code stays until the new route is proven, then goes.
 
-Plan, open risks and sources: [tuya-free-plan.md](tuya-free-plan.md).
+Plan, open risks and sources: [tuya-free-plan.md](tuya-free-plan.md). Hardware setup: [setup/04-mini-pc-home-assistant.md](setup/04-mini-pc-home-assistant.md).
 
 ## Goals, non-goals, anti-goals
 
