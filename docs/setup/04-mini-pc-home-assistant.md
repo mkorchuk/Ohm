@@ -6,6 +6,26 @@ The mini PC runs **Proxmox**, which holds separate virtual machines (VMs) and co
 
 **Keep the Windows PC on its old plug during all of this.** Test the new plug with a lamp.
 
+## Who does what
+
+Once Proxmox is installed, Claude Code can do most of the server setup from the Mac over SSH ([how to allow it](#let-claude-code-connect-over-ssh)). The rest needs you, because it happens before SSH exists or involves your passwords.
+
+| Step | Who |
+|---|---|
+| BIOS settings and installing Proxmox (steps 2 and 3) | You, with a monitor and keyboard |
+| Allowing SSH access | You, once |
+| Proxmox updates, repositories and the network chip fix | Claude |
+| Creating the Home Assistant VM, autostart and start order | Claude |
+| Creating your Home Assistant account and an access token | You |
+| Tailscale settings in Home Assistant | Claude, but you log in to Tailscale |
+| Plugging in the Shelly, joining it to Wi-Fi and setting its password | You |
+| Adding the plug to Home Assistant | Claude, but you enter the plug's password |
+| Checks in step 8 | Claude. You pull the power and watch the lamp |
+| Backups | Claude, but you log in to the backup service and keep the emergency kit |
+| Other services later | Claude, each in its own container or VM |
+
+You can also do every step yourself by following this guide.
+
 ## 1. Before you buy
 
 | Check | Why |
@@ -51,7 +71,31 @@ To keep it after a restart, add this line under `iface eno1` in `/etc/network/in
 post-up ethtool -K eno1 tso off gso off
 ```
 
+### Let Claude Code connect over SSH
+
+This uses an SSH key, so the Proxmox password is never shared. Run both commands on the Mac.
+
+1. If the Mac has no SSH key yet, create one. If it says the file already exists, answer **n** and keep the old key.
+
+   ```bash
+   ssh-keygen -t ed25519
+   ```
+
+2. Copy it to the mini PC, using its real address. Type the Proxmox password yourself when asked.
+
+   ```bash
+   ssh-copy-id root@<mini-pc-address>
+   ```
+
+3. Tell Claude Code the address. The Mac must be able to reach the mini PC, so do this at home.
+
+- **This gives full control of the server.** Claude should ask before anything that deletes data or could cut off the connection.
+- **To remove access,** delete the key's line from `/root/.ssh/authorized_keys` on the mini PC.
+- **Home Assistant's access token** goes in the git-ignored `Secrets.local.json` as `haToken`, never in chat or in a commit.
+
 ## 4. Home Assistant
+
+These steps use the installer on the Mac. Claude Code can create the same VM over SSH instead.
 
 1. On the Mac, run the **Home Assistant Installer** ([guide](https://www.home-assistant.io/installation/proxmox/)) and choose **Proxmox server**.
 2. Enter the Proxmox address and login. Compare the certificate fingerprint it shows with the one in Proxmox under **System → Certificates**.
