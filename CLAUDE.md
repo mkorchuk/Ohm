@@ -107,10 +107,12 @@ WindowsHelper (the .NET 10 SDK is the keg-only Homebrew `dotnet@10`; prefix comm
 
 - **Docs:** all docs go in `docs/` (design in `docs/design.md`, setup guides in `docs/setup/NN-*.md`, dev notes in `docs/development.md`). Update them when behaviour or setup changes.
 - **Superpowers:** don't use the `superpowers:*` skills unless the user names one.
-- **Committing:** commit on your own when it's clearly safe:
-  - the change is complete;
-  - `swift test` passes (and `dotnet test` when `WindowsHelper/` changed);
-  - nothing secret is staged (check that `Secrets.local.json` isn't staged and the example file is blank);
-  - it's a coherent unit of work on `main`.
+- **Committing and pushing:** commit and push to `main` on your own, without asking, when you have checked all of this:
+  - the change is complete and a coherent unit of work;
+  - `swift test` passes (and `dotnet test` when `WindowsHelper/` changed), and the app builds if `App/` changed;
+  - what you wrote in docs, comments and the commit message is correct: checked, not assumed;
+  - nothing secret is staged (`Secrets.local.json` isn't staged and the example file is blank);
+  - before the push, the scan under "Secrets" ran over every outgoing commit and found nothing;
+  - it's a plain push: GitHub's `main` has no commits you don't have.
 
-  If any of that is uncertain (failing or unrun tests, half-finished work, anything touching secrets or the git config, history rewrites, large deletions), don't commit. Tell the user what's ready and leave it to them. The remote is `origin` → `https://github.com/mkorchuk/Ohm.git`, a **public** repository. Don't push unless the user asks.
+  In every other situation, stop and wait for the user's approval. Say what's ready and what's unclear. That includes failing or unrun tests, half-finished work, facts you couldn't check, a scan match, anything touching secrets or the git config, history rewrites, force pushes, large deletions, and commits you didn't make or check yourself. The remote is `origin` → `https://github.com/mkorchuk/Ohm.git`, a **public** repository, so a push can't really be taken back.
