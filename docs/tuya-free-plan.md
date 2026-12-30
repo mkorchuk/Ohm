@@ -1,6 +1,6 @@
 # Ohm without Smart Life and the Tuya cloud: plan
 
-_Approved 2026-12-20, revised 2026-12-23 (the mini PC is now a 7060, already bought). Status: **phase 0 in progress**; no app code yet. Since 2026-12-30 the mini PC, Home Assistant, Tailscale, backups and the plug (with a lamp) are running. The open checks are listed in [the setup guide](setup/04-mini-pc-home-assistant.md#8-checks-before-any-app-work). The rest of this plan still relies on documentation and user reports._
+_Approved 2026-12-20, revised 2026-12-23. **Built 2026-12-30**, in a simpler form: all Tuya code went first, so Ohm never supported both. [design.md](design.md) describes what was built and wins where the two differ; this page is kept as history. Two things are still open: the PC is on its old plug, and the [checks before it moves](setup/01-mini-pc-home-assistant.md#8-checks-before-the-pc-moves-to-the-plug)._
 
 **What changed on 2026-12-23:** a mini PC running Home Assistant replaces the MikroTik with a USB stick, and Tailscale stays instead of WireGuard. The plug is the same model, and it's ordered.
 
@@ -87,7 +87,7 @@ Each phase is usable on its own. Tuya keeps running the PC until phase 5.
 
 ### 0. Buy, install and prove (no app code)
 
-Follow [setup/04-mini-pc-home-assistant.md](setup/04-mini-pc-home-assistant.md). Continue only when these checks pass:
+Follow [setup/01-mini-pc-home-assistant.md](setup/01-mini-pc-home-assistant.md). Continue only when these checks pass:
 
 | Check | If it fails |
 |---|---|

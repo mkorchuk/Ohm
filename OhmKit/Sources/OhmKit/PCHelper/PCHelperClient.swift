@@ -62,7 +62,7 @@ public enum PCHelperError: Error, Equatable, Sendable {
     case badResponse
 }
 
-/// Talks to the Windows helper (see `WindowsHelper/` and `docs/setup/03-pc-helper-and-tailscale.md`).
+/// Talks to the Windows helper (see `WindowsHelper/` and `docs/setup/02-pc-helper-and-tailscale.md`).
 public actor PCHelperClient {
     public let config: PCHelperConfig
     private let transport: HTTPTransport

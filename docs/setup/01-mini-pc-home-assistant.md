@@ -1,10 +1,10 @@
-# 4. Mini PC: Proxmox, Home Assistant and the Shelly plug
+# 1. Mini PC: Proxmox, Home Assistant and the Shelly plug
 
-_Followed on the real hardware on 2026-12-30 (Proxmox VE 9.3, Home Assistant 2026.12.4, plug firmware 2.2.2) and corrected to match. The long-running checks in step 8 are still open. This is phase 0 of the [plan to leave Tuya](../tuya-free-plan.md); Ohm can't use Home Assistant yet._
+_Followed on the real hardware on 2026-12-30 (Proxmox VE 9.3, Home Assistant 2026.12.4, plug firmware 2.2.2) and corrected to match. The long-running checks in step 8 are still open. Background: the [plan to leave Tuya](../tuya-free-plan.md)._
 
 The mini PC runs **Proxmox**, which holds separate virtual machines (VMs) and containers. **Home Assistant** is the first one, and other services can be added next to it later.
 
-**Keep the Windows PC on its old plug during all of this.** Test the new plug with a lamp.
+**Don't put the Windows PC on the new plug until step 8 passes.** Test with a lamp.
 
 ## Who does what
 
@@ -115,10 +115,10 @@ Proxmox shows this VM's memory as almost full. That's normal: it counts Linux's 
 
 ## 5. Tailscale
 
-1. In Home Assistant, install the **Tailscale** app and log in with the account the PC helper already uses.
+1. In Home Assistant, install the **Tailscale** app and log in with the same account as your iPhone and Mac.
 2. In Home Assistant, under **Settings → System → Network → HTTP server → Reverse proxy**, turn on **Trust X-Forwarded-For** and add `127.0.0.1` to the trusted proxies. Home Assistant restarts to apply it. Confirm the change within 5 minutes, or it's undone.
 3. Set the app's `share_homeassistant` option to `serve`, then restart the app. Turn on its **Watchdog**. Don't use `funnel`: it opens Home Assistant to the whole internet.
-4. In the [Tailscale admin console](https://login.tailscale.com/admin/machines), choose **Disable key expiry** for this machine. MagicDNS and HTTPS are already on from [guide 3](03-pc-helper-and-tailscale.md).
+4. In the [Tailscale admin console](https://login.tailscale.com/admin/machines), choose **Disable key expiry** for this machine. In **DNS**, turn on **MagicDNS** and **HTTPS Certificates**.
 5. Open `https://<name>.<your-tailnet>.ts.net` on the iPhone with Wi-Fi off. It can take up to 10 minutes to work the first time.
 
 ### Tailscale on Proxmox (optional)
@@ -172,7 +172,7 @@ The **Proxmox VE** integration shows whether the server and each VM are running,
 2. In Home Assistant, add **Proxmox VE** with that token, and turn off certificate checking.
 3. Build a dashboard from the readings. Ours is called **Server**.
 
-## 8. Checks before any app work
+## 8. Checks before the PC moves to the plug
 
 Test `shelly.command` in Home Assistant's **Developer tools → Actions**. Choose the plug as the device, then try:
 
@@ -217,6 +217,17 @@ recorder:
   purge_keep_days: 400
 ```
 
+## 9. Connect Ohm
+
+1. In Home Assistant, open **Settings → People → Users** and add a user called **Ohm**, with **Administrator** on. Plug commands and statistics need it.
+2. Log in as that user, open its profile → **Security**, and create a **long-lived access token**. It's shown only once.
+3. In Ohm, tap **Set Up** and enter `https://<name>.<your-tailnet>.ts.net` and the token. Ohm tests them before saving. They're stored in the Keychain, and iCloud shares them with your other devices.
+4. Tap **+**, pick the plug, name it, and choose whether it powers a PC.
+
+The device's Tailscale must be on whenever you use Ohm, also at home.
+
+**More plugs:** either repeat step 6, or let Ohm do it: **+** → **Set up a new plug**. That uses Bluetooth, and works for 15 minutes after a factory-new plug gets power.
+
 ## Adding other services later
 
 - Give each service its own container or VM in Proxmox. Don't install anything inside the Home Assistant VM or on Proxmox itself (Tailscale is the exception).
@@ -229,4 +240,4 @@ recorder:
 
 - Don't forward any router ports to Proxmox or Home Assistant. Tailscale is the only way in from outside.
 - The Home Assistant address, access tokens and the plug's password are private. Don't commit them.
-- When Ohm supports Home Assistant, it will need an administrator token. It will get its own Home Assistant user, so it can be revoked without affecting yours.
+- Ohm needs an administrator's token. Give it its own Home Assistant user, so you can revoke it without affecting yours.

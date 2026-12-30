@@ -1,6 +1,6 @@
 import Foundation
 
-/// Talks to Home Assistant's REST API (see `docs/setup/04-mini-pc-home-assistant.md`).
+/// Talks to Home Assistant's REST API (see `docs/setup/01-mini-pc-home-assistant.md`).
 ///
 /// Everything about a plug goes through `shelly.command`, which asks the plug itself. That way a
 /// reading is never a stored value, and an unreachable plug is an error instead of being ignored.

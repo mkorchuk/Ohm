@@ -228,7 +228,7 @@ private struct UsageContent: View {
                     AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
                         AxisGridLine().foregroundStyle(palette.muted)
                         AxisValueLabel {
-                            if let kWh = value.as(Double.self) { Text(kWh.formatted(.number.precision(.fractionLength(0...2)))) }
+                            if let kWh = value.as(Double.self) { Text(kWh.formatted(.number.precision(.fractionLength(0...3)))) }
                         }
                         .foregroundStyle(palette.secondary)
                     }

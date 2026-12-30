@@ -44,7 +44,7 @@ foreach ($file in 'OhmHelper.Service.exe', 'OhmHelper.Tray.exe') {
 # --- Tailscale ---------------------------------------------------------------
 $tailscale = (Get-Command tailscale.exe -ErrorAction SilentlyContinue).Source
 if (-not $tailscale) { $tailscale = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe' }
-if (-not (Test-Path $tailscale)) { throw 'Tailscale is not installed. See docs/setup/03-pc-helper-and-tailscale.md.' }
+if (-not (Test-Path $tailscale)) { throw 'Tailscale is not installed. See docs/setup/02-pc-helper-and-tailscale.md.' }
 
 $tsStatus = & $tailscale status --json | ConvertFrom-Json
 if ($tsStatus.BackendState -ne 'Running') { throw "Tailscale isn't connected (state: $($tsStatus.BackendState)). Sign in first." }

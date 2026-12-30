@@ -1,10 +1,12 @@
 # Ohm: design
 
-_Last updated: 2026-12-23_
+_Last updated: 2026-12-30_
 
 ## Why
 
-A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired in **Smart Life**. Smart Life works, but the goal is **Ohm**, a custom app with a better design and smooth animations, built so more smart devices can be added later. v1 covers this one plug.
+A smart plug powers the PC. The goal is **Ohm**, a custom app with a better design and smooth animations than the vendor apps, built so more smart devices can be added later.
+
+The first version used a Tuya plug through Tuya's cloud. Since 2026-12-30 Ohm uses Shelly plugs through Home Assistant at home, with no vendor cloud. Why and how that was decided: [tuya-free-plan.md](tuya-free-plan.md).
 
 ## Decisions
 
@@ -12,49 +14,35 @@ A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired 
 |---|---|
 | Name | **Ohm** (personal use for now; the Ω symbol is the icon and design motif) |
 | Platforms | iPhone + Mac (one SwiftUI multiplatform app) |
-| Reach | Works from anywhere, through the Tuya cloud API |
+| Reach | Works from anywhere, through Tailscale to Home Assistant at home |
 | v1 features | On/off, schedules and timers, power stats (the plug measures watts), safe PC shutdown (phase 2) |
-| Architecture | The app talks to the Tuya cloud directly; there's no server of our own |
+| Architecture | The app talks to Home Assistant's REST API. Home Assistant runs on a mini PC at home and talks to the plug on the home network |
 | PC | Windows |
 | Apple account | Paid Apple Developer account (to be bought) |
 | Safe shutdown (phase 2) | A .NET 10 Windows Service plus a tray app, reached over Tailscale HTTPS (`tailscale serve`), graceful shutdown only |
 
-## Approaches considered
-
-- **A. SwiftUI app → Tuya cloud API directly (chosen).** This has the fewest moving parts. Schedules live on the plug through Tuya, so they run even when the phone is off. The trade-offs:
-  - The API keys are stored in the app's Keychain.
-  - The free Tuya developer plan needs a free renewal about every 6 months.
-- **B. App + own server (e.g. a Cloudflare Worker) in front of Tuya.** This keeps the keys off the device, but it's more to deploy and maintain for a personal app.
-- **C. Home Assistant hub.** It's powerful, but it needs a machine running 24/7 at home, which is overkill for one plug. _(Reconsidered 2026-12-23: a mini PC will run at home anyway, so Home Assistant is now the planned route. See "Planned" below.)_
-
 ## How the app talks to the plug
 
-- **One-time setup:** a Tuya Cloud project with your Smart Life account linked to it. See [setup/01-tuya-cloud-and-smart-life.md](setup/01-tuya-cloud-and-smart-life.md).
-- **`TuyaClient` (Swift)** handles the token fetch (`GET /v1.0/token?grant_type=1`), HMAC-SHA256 request signing and token refresh.
-- **Endpoints:**
-  - List the devices in the linked account.
-  - `GET /v1.0/devices/{id}/status`.
-  - `POST /v1.0/devices/{id}/commands` with `switch_1` and `countdown_1`.
-  - The cloud timer API for schedules.
-  - The statistics API for daily kWh, if the project's services allow it.
-- **Power data points:**
-  - `cur_power` in units of 0.1 W.
-  - `cur_voltage` and `cur_current`.
-  - `add_ele` for energy.
-
-  The codes and scales are read from the device's specification at runtime, not hard-coded.
-- **Credentials** (Access ID, Access Secret, data center) are entered once, on the "Connect Tuya" setup screen that the home screen offers while Ohm has none. "Connect" checks them with Tuya before saving, so wrong keys never reach the Keychain. They're stored in the Keychain with iCloud sync, so the iPhone and the Mac share them.
-  - Settings shows only the connection status and data center. Tapping it asks for Face ID, Touch ID or the device passcode (every time), then opens the Tuya account page: masked Access ID, Test Connection, Replace Keys and Forget Credentials. A device with no passcode at all (like a fresh simulator) is let through.
-- **Live state** comes from polling the plug's status every 10 s while a device screen is visible (30 s on the home screen). Polling stops in the background and backs off after errors, because Tuya's trial plan caps API calls. A monthly call budget per device (Settings → Tuya API calls) slows polling further if usage runs ahead, and pauses it near the limit.
+- **One route for everything about the plug:** Home Assistant's `shelly.command` action, which runs the plug's own methods (`Switch.GetStatus`, `Switch.Set`, `Schedule.*`).
+  - Every reading comes from the plug at that moment. Home Assistant's stored watts can be old, and safe shutdown must never act on an old value.
+  - An unreachable plug returns an error. Home Assistant's normal `switch.turn_off` action would be ignored without one.
+- **Finding plugs:** the REST API has no device list, so `POST /api/template` returns the Shelly plugs and their sensors.
+- **History:** `recorder.get_statistics`. Home Assistant records; Ohm draws.
+- **Connection** (address and access token) is entered once, on the "Connect Home Assistant" screen. "Connect" tests it before saving, so a wrong token never reaches the Keychain. It's stored with iCloud sync, so the iPhone and the Mac share it.
+  - The token needs an administrator, because these actions do. It can control all of Home Assistant, so it should belong to a separate "Ohm" user.
+  - Settings shows only the status. Tapping it asks for Face ID, Touch ID or the device passcode (every time), then opens the connection page: address, masked token, Test, Replace and Forget. A device with no passcode at all (like a fresh simulator) is let through.
+- **Live state** comes from polling: every 3 s on a plug's screen, every 10 s on the home screen. Polling stops in the background and backs off after errors. A plug that couldn't be read shows no old values.
+- **If the mini PC is down,** Ohm can't control the plug. Its button and its schedules still work.
 
 ## App structure
 
 - **Project:** `Ohm`, an Xcode multiplatform project generated with **XcodeGen** (bundle ID `com.<yourname>.ohm`), so the project file stays readable.
 - **`OhmKit`:** a local Swift package that holds all the logic and is unit-tested:
-  - `TuyaClient`: signing, tokens and endpoints.
-  - `SmartDevice`: a model with capabilities (`switchable`, `metering`, `schedulable`). New device types become additions, not rewrites.
-  - `PlugController` and `ScheduleStore`.
-- **"Add device":** you pick from the devices in the linked Smart Life account. New hardware is still paired in Smart Life first; pairing it inside our own app would need Tuya's paid app SDK.
+  - `HomeAssistantClient` and `ShellyPlug`: requests and the plug's commands.
+  - `SmartDevice`: a model with capabilities (`switchable`, `metering`, `countdown`). New device types become additions, not rewrites.
+  - `SafeShutdown`, `PlugSchedule`, `UsageHistory` and `PlugSetup`.
+- **"Add device":** pick a plug Home Assistant already knows, or set up a new one over Bluetooth.
+- **"This plug powers a PC":** set per plug. Only those plugs show PC states, warn before cutting power and offer the safe shutdown.
 - **Screens:**
   - A home grid of device cards.
   - Plug detail: an animated power control, live watts, today's kWh and a history chart (Swift Charts).
@@ -93,7 +81,7 @@ A Tuya-based "Wi-Fi Smart Plug" (EU, 16 A, 2.4 GHz) powers the PC and is paired 
 
 ## Safe PC shutdown (phase 2, built 2026-12-14)
 
-Setup: [setup/03-pc-helper-and-tailscale.md](setup/03-pc-helper-and-tailscale.md). Code: `WindowsHelper/`, `OhmKit/Sources/OhmKit/PCHelper/`.
+Setup: [setup/02-pc-helper-and-tailscale.md](setup/02-pc-helper-and-tailscale.md). Code: `WindowsHelper/`, `OhmKit/Sources/OhmKit/PCHelper/`.
 
 - **Windows helper (`WindowsHelper/`, .NET 10):**
   - **A Windows Service** does the shutdown. It's a service rather than a tray app because after the BIOS powers the PC on, Windows sits at the login screen, where a tray app wouldn't be running yet.
@@ -112,64 +100,57 @@ Setup: [setup/03-pc-helper-and-tailscale.md](setup/03-pc-helper-and-tailscale.md
 - **Turn PC on:** the app switches the plug on. For the PC to start on its own, its BIOS must have **Restore on AC power loss = Power On**. The PC Helper screen explains this, and the app shows it once after the first "on" with a helper linked.
 - **Pairing:** the tray shows a QR code for `ohm://pair-helper?url=…&token=…`. Ohm opens it and asks which plug powers the PC. Links are stored per plug in the synced Keychain.
 
-## Planned: without Smart Life and Tuya (approved 2026-12-20, revised 2026-12-23, hardware running since 2026-12-30, app not built)
+## Setting up a new plug
 
-The rest of this document describes Ohm as it is now. The approved next step is to drop the Tuya cloud:
+"Set Up a New Plug" in Add Device takes a factory-new Shelly plug from its box to the home screen, with no Shelly app or account. It runs on an iPhone or Mac near the plug, over Bluetooth.
 
-- A Shelly Plug M Gen3 replaces the Tuya plug. Schedules run on the plug.
-- A mini PC at home (OptiPlex 7060 Micro with Proxmox) runs Home Assistant, which controls the plug and records its history. It has room for other services.
-- Ohm talks to Home Assistant over Tailscale and still draws all the charts, with a new year view. The PC helper doesn't change.
-- Setting up new plugs inside Ohm, over Bluetooth, comes last.
-- The Tuya code stays until the new route is proven, then goes.
+1. **Find it.** Only plugs in setup mode can be chosen. A new plug allows setup for 15 minutes after it gets power. Plugs already in Ohm aren't listed, so setup can't touch the one the PC runs on.
+2. **Choose the Wi-Fi** from the networks the plug itself can see, then a name and a password for the plug. Ohm suggests a strong one.
+3. **Prepare the plug:** name, time zone, Shelly cloud off, and "restore the last state" after a power cut.
+4. **Join the Wi-Fi.** A wrong password leads back to step 2.
+5. **Set the password.** Ohm saves it in the Keychain first, so it can't get lost. It can be viewed after Face ID.
+6. **Add it to Home Assistant** with that address and password.
+7. **Close the setup access:** the plug's own Wi-Fi network and its Bluetooth control are turned off.
 
-Plan, open risks and sources: [tuya-free-plan.md](tuya-free-plan.md). Hardware setup: [setup/04-mini-pc-home-assistant.md](setup/04-mini-pc-home-assistant.md).
+The password comes before Home Assistant on purpose, so the plug is never open to others on the home network once it's in use. Every step can be retried without repeating the finished ones, and nothing in the setup switches the plug.
 
 ## Goals, non-goals, anti-goals
 
 - **Goals:** a fast, good-looking control for the PC plug on iPhone and Mac that works from anywhere, with a structure that's ready for more devices.
 - **Non-goals for v1:**
-  - Pairing hardware in-app.
   - Android or web.
-  - A server of our own.
+  - Our own server software (Home Assistant does that job).
   - Widgets and a Control Center toggle (planned for v1.1).
 - **Anti-goals:**
   - Cutting power to a PC that's still running.
   - Committing API keys to the source.
 
-## Build order
+## Schedules and timer
 
-0. **Prerequisites:**
-   - Install Xcode.
-   - Follow the [Tuya setup guide](setup/01-tuya-cloud-and-smart-life.md), then [turn on the Device Timer API](setup/02-tuya-device-timer-service.md) for schedules.
-   - Get the Apple Developer account.
-   - Install XcodeGen (`brew install xcodegen`).
-1. **Docs:** this design doc and the setup guide.
-2. **`OhmKit` + `TuyaClient`, with tests.** The signing tests check against Tuya's documented example.
-3. **App shell:** Settings (Keychain credentials) and the device list/add.
-4. **Plug detail:** on/off, live watts and the PC-running indicator.
-5. **Visual direction:** mockups, your pick, then the animation pass.
-6. **Schedules and timers** (built 2026-12-11), then the stats chart.
-   - **Schedules** are Tuya cloud timers (`/v2.0/cloud/timer/device/{id}`): a time, the days it repeats (or once), and on or off. Tuya runs them, so they fire with every device off.
-   - **Stats chart** (built 2026-12-11):
-     - **Source:** the device report logs (`/v2.0/cloud/thing/{id}/report-logs`). These work with the services we have; Tuya's statistics API (`/v1.0/devices/{id}/statistics/...`) is a separate, unsubscribed service.
-     - **Data:** `cur_power` gives the power curve. `add_ele` is reported every ~30 min as the energy used since the previous report, and summing it gives kWh per hour or day.
-     - **Caching:** Tuya keeps logs for a limited time, so the app caches them on-device and fetches only what's new.
-     - **Power curve and average:** the plug reports `cur_power` only when the draw changes, so each report holds until the next one. The curve is drawn from 5-minute time-weighted slots of those held values (`UsageHistory.powerSeries`), so a quiet stretch such as 0 W overnight shows as flat, not as a line drawn across the gap. "avg W on" is time-weighted over only the time the PC was on (15 W or more, the same rule as "PC on"), so hours with it off don't pull it down.
-     - **Scrubbing:** sliding a finger sideways along a chart reads it. On the energy bars the selection follows the finger, the header shows that hour's or day's kWh, and the bar stays selected after lifting (tap it again to clear). On the power curve a line and dot follow the finger, the card header shows "time · W", and both clear on lift. Only a sideways start scrubs, so a vertical swipe on a chart still scrolls the page.
-   - **Timer** is the plug's own countdown (`countdown_1`). When it hits zero the plug flips its switch. Starting an "off" countdown while the PC runs asks first, like the power button.
-7. **Mac menu-bar item** (built 2026-12-12):
-   - The label shows a bolt and the combined watts. The popover shows the total, each device with its switch, state and "kWh today", plus Open Ohm and Quit.
-   - Switching off a running PC asks first, inline in the popover.
-   - **Refresh rate:** the label refreshes every 5 min while the popover is closed (to spare the Tuya quota), and every 15 s while it's open.
-   - **Windows:** on the Mac the main window is a single `Window`, so Open Ohm brings it back instead of adding another; closing it leaves the app running in the menu bar.
-8. **Phase 2** (built 2026-12-14): the Windows helper, Tailscale and the safe "Turn PC off" flow. See "Safe PC shutdown" above.
+- **Schedules are stored on the plug**, which runs them itself in its own time zone. They work with the phone, the mini PC and the internet off. A plug holds at most 20.
+- **Once or weekly.** The plug has no "run once", so a one-time schedule names its full date. It stays in the list as "Done" after it ran.
+- **Anything else on the plug** (made outside Ohm, such as at sunset) is counted but never changed or deleted.
+- **Ohm checks before it changes.** It reads the plug's list again before every change and refuses if the schedule isn't the one on screen.
+- **The timer** is the plug's own countdown, which flips the switch at the end. Starting one also sets the switch, so Ohm sends back the state the plug reports at that moment, never a remembered one. If the plug was switched in the meantime, the timer isn't started.
+
+## Usage charts
+
+- **Day, Week, Month and Year**, with arrows to earlier periods. They follow the calendar in the home's time zone, including clock changes. Selecting a bar shows its value, and "Open December" leads to that month.
+- **Home Assistant records, Ohm draws.** Home Assistant keeps hourly values for good and 5-minute values for 10 days.
+- **What Ohm keeps on the device:** hourly energy for good, plus a small summary per day (average while on, peak, time on), because those need the 5-minute values.
+- **A past day's power curve** loads when it's opened: 5-minute values while they exist, hourly averages after that.
+- **Unknown isn't zero.** Time without data shows as a gap, and a figure that isn't known shows "–". If the power figures cover only part of a period, a note says so.
+
+## Mac menu bar
+
+The Ω in the menu bar shows the current watts. Its popover has the plugs with their switches and today's energy, and offers the same safe shutdown as the app.
 
 ## Verification
 
 - **Unit tests:**
-  - `swift test` on `OhmKit`: signing, token refresh, decoding of real status payloads, and every path of `SafeShutdown`.
+  - `swift test` on `OhmKit`: requests and errors, schedules, chart totals, plug setup, and every path of `SafeShutdown`.
   - `dotnet test` in `WindowsHelper/`: token checks, the API and config handling.
-- **Mac:** toggle the real plug, then confirm the PC powers on, the watts update, and Smart Life shows the same state.
-- **iPhone:** run the same flows, including on mobile data with Wi-Fi off.
-- **Schedules:** create a timer 2 minutes ahead, close the app and confirm the plug switches.
-- **Phase 2:** "Turn PC off" should shut Windows down cleanly, then the watts drop, then the plug switches off. With the helper stopped, or in dry-run mode, the plug must not be cut. The steps are in the [setup guide](setup/03-pc-helper-and-tailscale.md#5-test-it).
+- **Live, read-only:** `OHM_LIVE=1 swift test --filter LiveHomeAssistantTests`.
+- **With a lamp on the plug:** on/off, a schedule 2 minutes ahead with the app closed, and starting and cancelling a timer.
+- **iPhone:** run the same flows on mobile data with Wi-Fi off.
+- **Safe shutdown:** "Shut Down PC" should shut Windows down cleanly, then the watts drop, then the plug switches off. With the helper stopped, or in dry-run mode, the plug must not be cut. The steps are in the [setup guide](setup/02-pc-helper-and-tailscale.md#5-test-it).

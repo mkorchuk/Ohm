@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Ohm is a personal smart-home app for iPhone and Mac (SwiftUI, iOS 27 / macOS 27). It starts with one Tuya "Wi-Fi Smart Plug" (paired in Smart Life) that powers a Windows PC, and is built to add more devices later. It talks to the **Tuya cloud OpenAPI directly**; there is no server of our own. Design and decisions: `docs/design.md`. Build order: the "Build order" section there.
+Ohm is a personal smart-home app for iPhone and Mac (SwiftUI, iOS 27 / macOS 27). It controls Shelly Plug M Gen3 plugs through **Home Assistant**, which runs on a mini PC at home and is reached over Tailscale. One plug is meant to power a Windows PC. There is no server code of our own. Design and decisions: `docs/design.md`. Until 2026-12-30 Ohm used the Tuya cloud; that code is gone, except `LegacyCleanup.swift`, which removes its leftovers from the device.
 
 There are three parts:
 - **`OhmKit/`:** a Swift package holding all non-UI logic.
@@ -18,8 +18,8 @@ App (from the repo root):
 - Build and run on the iOS Simulator with scheme `Ohm`. The Claude simulator tools work with `Ohm.xcodeproj`.
 - Install on the user's iPhone over Wi-Fi (no cable): `scripts/deploy-iphone.sh` (`--release`, `--no-launch`; `OHM_DEVICE`, `OHM_TEAM`). See `docs/development.md`.
 - Mac compile check: `xcodebuild -project Ohm.xcodeproj -scheme Ohm -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build`.
-- Debug builds bundle `Secrets.local.json` as `DevSecrets.json` (a post-build script in `project.yml`), so the app connects without typing keys. Keychain credentials win over it.
-- When driving the app in the simulator, **never tap the plug's power button** unless the user asks. It's the real PC plug.
+- Debug builds bundle `Secrets.local.json` as `DevSecrets.json` (a post-build script in `project.yml`), so the app connects without typing anything. A connection saved in the Keychain wins over it.
+- When driving the app in the simulator, **never tap the plug's power button** unless the user asks. It's a real plug, and one of them powers the PC.
 
 OhmKit (all of these run from `OhmKit/`):
 
@@ -27,8 +27,8 @@ OhmKit (all of these run from `OhmKit/`):
 |---|---|
 | Build | `swift build` |
 | Offline tests | `swift test` |
-| One suite or test | `swift test --filter TuyaClientTests` or `swift test --filter "TuyaClientTests/retriesOnceAfterTokenInvalidError"` |
-| Live tests (read-only, real plug) | `OHM_LIVE=1 swift test --filter LiveTuyaTests` |
+| One suite or test | `swift test --filter SafeShutdownTests` or `swift test --filter "PlugScheduleStoreTests/theLimitCountsEveryJob"` |
+| Live tests (read-only, real server and plug) | `OHM_LIVE=1 swift test --filter LiveHomeAssistantTests` |
 
 Tests use Swift Testing (`import Testing`, `@Test`, `#expect`), not XCTest.
 
@@ -41,25 +41,17 @@ WindowsHelper (the .NET 10 SDK is the keg-only Homebrew `dotnet@10`; prefix comm
 
 ## Architecture (OhmKit)
 
-- **`TuyaSigner`** is pure signing logic:
-  - `stringToSign = METHOD\nContentSHA256\nSignatureHeaders\nURL`, with query parameters sorted by key.
-  - `sign = HMAC-SHA256(clientID + [accessToken] + t + nonce + stringToSign)`, as uppercase hex. Token endpoints omit the access token.
-  - Its tests use Tuya's two documented examples. Expected signatures in `TuyaClientTests` were computed independently in Python. If you change the signing, re-derive the expected values outside Swift; don't copy them from the Swift output.
-- **`TuyaClient`** (an actor) runs every call through `perform()`, which handles signing, the envelope (`success` / `result` / `code` / `msg`), and errors.
-  - **Token lifecycle:** cached, and refreshed 60 s before expiry via `/v1.0/token/{refresh}`. If the refresh fails it falls back to `grant_type=1`. Concurrent callers share one in-flight token `Task`.
-  - **Token errors:** codes 1010 and 1011 clear the token and retry the call exactly once.
-  - **Injected dependencies:** `HTTPTransport` (URLSession or `MockTransport`), a clock and a nonce generator. This keeps tests deterministic.
-  - JSON is decoded with `.convertFromSnakeCase`.
-- **`Devices/`** maps Tuya data into app concepts:
-  - `PlugReading` turns raw data points into real units, using scales from the device specification (`/specifications`). If the specification is missing it falls back to `defaultScales`.
+- **`Networking/`:** `HTTPTransport` (URLSession, or `MockTransport` in tests), `PollBackoff`, `ServiceAddress` (accepts only plain `https` addresses) and `JSONValue`.
+- **`HomeAssistantClient`** (an actor) does every call: plug commands, finding plugs (`api/template`), statistics and the add-a-plug flow. `HomeAssistantError.isAboutThePlug` tells "the plug didn't answer" from "the server didn't answer".
+- **`ShellyPlug`** is the typed set of calls for one plug. All of them go through Home Assistant's `shelly.command`, so a reading always comes from the plug itself, never from Home Assistant's stored state, and an unreachable plug is an error.
+  - **Countdown:** `Switch.Set` with `toggle_after` also sets the switch, so `startCountdown` and `cancelCountdown` read the plug first and send back the state it reports. Never send a remembered state: it could cut the PC's power.
+- **`Devices/`** maps plug data into app concepts:
+  - `PlugReading` is one `Switch.GetStatus` answer.
   - `ComputerPowerState` infers whether the PC is unpowered, in standby or running from the plug state and wattage.
-  - `SmartDevice` derives capabilities from the data-point codes. UI should key off capabilities, not device type.
-- **Schedules:** `TuyaTimer` is the raw cloud timer (`/v2.0/cloud/timer/device/{id}`; `loops` is 7 digits, Sunday first). `PlugSchedule` is the app's view of it, and only plain `switch_1` timers count. The timer API needs an extra Tuya service (`docs/setup/02-tuya-device-timer-service.md`); without it, Tuya returns 28841101.
-- **Countdown:** `setCountdown` sends `countdown_1` in seconds; at 0 the plug flips its switch.
-- **History:**
-  - `reportLogs` pages through `/v2.0/cloud/thing/{id}/report-logs` (max 100 per call; query one code at a time).
-  - `UsageHistory` turns the logs into power samples and energy samples. `add_ele` is the energy used *since the previous report*, so totals are sums.
-  - In the app, `UsageModel` caches history on-device and fetches incrementally. Keep API calls low: the trial plan caps them.
+  - `SmartDevice.id` is the plug's hardware address (lowercase, no colons), so helper links survive re-adding. `homeAssistantID` and the sensor names can change and are refreshed at launch. `powersPC` turns the PC wording and warnings on. UI should key off capabilities, not device type.
+- **Schedules** live on the plug, in the plug's time zone. `PlugSchedule` converts a job both ways; anything Ohm couldn't write back exactly counts as "other" and is never changed or deleted. `PlugScheduleStore` re-reads the list before every change and refuses if the job isn't the one the user was shown.
+- **History:** `UsageArchive` (an actor) keeps one file per plug and tops it up from Home Assistant's statistics; `UsageHistory` and `UsagePeriod` do the sums in the home's time zone. Missing data is nil ("–"), never 0. Home Assistant deletes 5-minute rows after 10 days, so a `DaySummary` per day is kept for good.
+- **New plugs (`PlugSetup/`):** `PlugSetup` sets up a factory-new plug over a `PlugLink` (Bluetooth in the app, a fake in tests). The order matters: the plug's password is saved in the Keychain, then set, before Home Assistant hears of the plug. It must never send a switch command, and errors from calls that carry a password must drop their text.
 - **PC helper (`PCHelper/`):**
   - `PCHelperClient` calls the Windows helper's `GET /v1/status` and `POST /v1/shutdown` with `Authorization: Bearer <token>`.
   - `PCHelperConfig` accepts only plain `https` addresses. It also parses the tray's `ohm://pair-helper?url=…&token=…` link.
@@ -67,55 +59,48 @@ WindowsHelper (the .NET 10 SDK is the keg-only Homebrew `dotnet@10`; prefix comm
 
 ## Architecture (App)
 
-- **`AppModel`** (`@Observable`, injected through the environment) owns the credentials and the `TuyaClient`:
-  - It looks for credentials in the Keychain first, then the Debug dev file.
-  - It keeps the home-screen device list, stored as `[SmartDevice]` JSON in UserDefaults.
-- **Tuya credentials** are entered on `TuyaSetupView` (from the home screen's empty state) and managed on `TuyaAccountView`, which Settings opens only after `OwnerAuthentication.unlock` (Face ID / Touch ID / passcode). Settings itself never shows the keys.
-- **"Add device"** means picking from `linkedDevices()` in the Smart Life account. Pairing hardware happens in Smart Life, not in Ohm.
-- **`PlugModel`** is created per plug screen. The screen calls its `poll()` through `.livePolling` every 10 s, so leaving the screen stops it.
-- **Polling and the API quota:** Tuya's trial plan caps API calls, and a 3 s poll once used it all up (error 28841004, `TuyaError.isQuotaExhausted`). Repeating polls go through `.livePolling` or `pollLoop` (`App/Model/LivePolling.swift`, intervals in `LivePoll`). They stop in the background, slow to 2 min on the Mac when Ohm isn't in front, and back off after errors (`PollBackoff` in OhmKit: doubling up to 5 min, 15 min once the quota is gone). The home list pauses while a plug screen is pushed on it. Don't add a new `while` + `sleep` loop.
-- **Call budget:** the trial's resource pack is $0.20 a month, billed per call at $3.71 per million (about 54,000 calls). `CallBudget` (OhmKit) counts this device's calls, which `CountingTransport` reports from `AppModel`'s `TuyaClient`, token calls included. Each device counts only its own calls, so the limit is a per-device share (default 27,000); its reset day should match the pack's quota refresh. `stretch` paces automatic polling: 1 while on pace, longer once usage runs ahead, and nil (no automatic polling) once only a 3% reserve is left. `pollLoop` and `UsageModel.refreshIfNeeded` follow it; a screen's first poll, commands and pull to refresh don't. Settings shows it.
+- **`AppModel`** (`@Observable`, injected through the environment) owns the connection and the `HomeAssistantClient`:
+  - It looks for the address and token in the Keychain first, then the Debug dev file.
+  - It keeps the home-screen device list, stored as `[SmartDevice]` JSON in UserDefaults, and refreshes Home Assistant's IDs at launch (`syncWithHomeAssistant`).
+- **The connection** is entered from the home screen's empty state and managed from Settings, which opens it only after `OwnerAuthentication.unlock` (Face ID / Touch ID / passcode). Settings itself never shows the token. Screens are in `HomeAssistantViews.swift`.
+- **"Add device"** lists the plugs Home Assistant knows and offers setting up a new one.
+- **Setting up a plug:** the screens and CoreBluetooth code are in `App/Setup/`. Plug passwords are in the synced Keychain (`PlugPasswordStore`), shown only after `OwnerAuthentication`. Plugs already in Ohm aren't offered for setup.
+- **`PlugModel`** is created per plug screen. The screen calls its `refresh()` through `.livePolling`, so leaving the screen stops it. A failed reading clears the old one, because an old reading can't show that switching off is safe.
+- **Polling:** repeating polls go through `.livePolling` or `pollLoop` (`App/Model/LivePolling.swift`, intervals in `LivePoll`). They stop in the background, slow down on the Mac when Ohm isn't in front, and back off after errors (up to 60 s). The home list pauses while a plug screen is pushed on it. Don't add a new `while` + `sleep` loop.
 - **Safe shutdown:**
   - `AppModel.turnPCOff` runs `SafeShutdown` in a task the model owns, with iOS background time, and publishes steps in `shutdowns[deviceID]`.
-  - Helper links are stored per device in the synced Keychain (`PCHelperStore`; `KeychainItem` is shared with the Tuya credentials).
+  - Helper links are stored per device in the synced Keychain (`PCHelperStore`; `KeychainItem` is shared with the Home Assistant connection).
   - "Shut Down PC" is offered wherever a running PC's plug can be switched off: `PlugDetailView`, `HomeView` and `MenuBar`.
   - Pairing links arrive through `OhmApp.onOpenURL` → `pendingPairing` → `PairHelperSheet`. Keep that sheet on `HomeView`'s `NavigationStack`, not inside it, or navigation freezes while a plug screen is open.
 - **Usage charts:** `chartScrub` (`App/Views/ChartScrub.swift`) reports a finger sliding along a chart. On iOS it's a pan that only begins sideways, so vertical swipes still scroll.
-- **Mac menu bar:** `MenuBarExtra` (`App/Views/MenuBar.swift`, macOS only) next to a single main `Window`. The label polls every 5 min, the open popover every 15 s. Sheets on the Mac need `.macSheetSize()`, or a `List` inside them renders empty.
+- **Mac menu bar:** `MenuBarExtra` (`App/Views/MenuBar.swift`, macOS only) next to a single main `Window`. The label polls every 60 s, the open popover every 5 s. Sheets on the Mac need `.macSheetSize()`, or a `List` inside them renders empty.
 - **Concurrency:** the app target uses `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`.
 - **Look:** direction "C · Daylight" (see `docs/design.md`), with light and dark palettes in `App/Theme/Palette.swift`. Views read colours from `@Environment(\.palette)`. Shared pieces live in `App/Views/Components.swift`. Theme changes go through `ThemeController.switchTo`, which plays the circular reveal (`ThemeTransition`).
 - **Icon:** `App/AppIcon.icon` is an Icon Composer icon (one Ω layer over a gradient; see "App icon" in `docs/design.md`). `project.yml` registers the `icon` file type so XcodeGen adds the folder as one resource. The menu-bar Ω is the template image `OhmMark`.
 
 ## Facts about the real plug
 
-- **Device and region:** device ID in `Secrets.local.json` (`deviceId`), category `tdq` (not `cz`), Central Europe data center (`https://openapi.tuyaeu.com`).
-- **Data points:**
-
-  | Data point | Unit | Scale |
-  |---|---|---|
-  | `cur_power` | W | 1 |
-  | `cur_voltage` | V | 1 |
-  | `cur_current` | mA | 0 |
-  | `add_ele` | kW·h | 3 |
-
-- **`relay_status` `"2"`** means it restores its last state after a power outage.
-- **Load:** about 100–130 W while the PC runs.
-- **Switching the plug off cuts power to a running PC.** Never send `switch_1 = false` (or any command) to the real device from tests or scripts unless the user explicitly asks. Live tests must stay read-only. That includes timers: list them, but never add, edit or delete one from a test.
+- **Hardware:** Shelly Plug M Gen3, firmware 2.2.2. As of 2026-12-30 it powers a lamp (about 15 W, right at the 15 W "running" threshold), and the PC is still on the old Tuya plug, which Ohm can't control. The PC moves after the checks in `docs/setup/01-mini-pc-home-assistant.md`.
+- **After a power cut** it restores its last state. Its Shelly cloud connection is off.
+- **`Sys.GetConfig` returns the home's location.** Never print or log its answer.
+- **PC load:** about 100–130 W while it runs.
+- **Switching the plug off cuts power to a running PC.** Never send `switch_1 = false` (or any command) to the real device from tests or scripts unless the user explicitly asks. Live tests must stay read-only. That includes schedules and countdowns: list them, but never add, edit or delete one from a test.
 - **The PC helper shuts the real PC down.** Never call a real helper's `POST /v1/shutdown`, and never run "Shut Down PC" in the app, unless the user explicitly asks. `GET /v1/status` is fine. Helper tests use ASP.NET's in-memory `TestServer` and a fake `IShutdownInitiator`.
 
 ## Secrets
 
-- `Secrets.local.json` at the repo root is git-ignored and holds the real Tuya Access ID and Secret. The live tests read it; it's also where the device ID lives.
+- `Secrets.local.json` at the repo root is git-ignored and holds Home Assistant's real address and token, and optionally a plug's ID and the PC helper link. The live tests and Debug builds read it.
 - `Secrets.local.example.json` is committed and must stay blank. The user once pasted real keys into it by mistake. Check that it's blank before every commit.
-- The app itself will store credentials in the Keychain, not in this file.
+- The app itself stores the connection in the Keychain, not in this file.
 - **The GitHub repo is public. Never commit or push anything secret or personal**, in files, commit messages or commit metadata:
-  - Tuya Access ID / Secret, access or refresh tokens, `uid`s;
-  - the real device ID (use `Fixtures.deviceID`, the fake `ohmtestdevice000000000`, in tests; say "in `Secrets.local.json`" in docs);
+  - the Home Assistant token, a plug's password or the Wi-Fi password;
+  - a real plug's hardware address or Home Assistant device ID (use the fakes in `Fixtures` in tests), including in screenshots: the Add Device screen shows them;
+  - the home's location, which the plug reports;
   - the user's email or real name (this repo's `user.email` is the GitHub no-reply address; don't change it), and local paths such as `/Users/...`;
-  - the PC helper's token and the tailnet address (`<pc>.<tailnet>.ts.net`); use `example.ts.net` in tests and docs;
-  - anything copied from `Secrets.local.json`, live-test output, API logs or Tuya console screenshots;
+  - the PC helper's token and the tailnet addresses (`<pc>.<tailnet>.ts.net`, Home Assistant's too); use `example.ts.net` in tests and docs;
+  - anything copied from `Secrets.local.json`, live-test output, API logs or Home Assistant screenshots;
   - Apple signing material (certificates, provisioning profiles, `.p8`/`.p12` keys, team-specific `.xcconfig`).
-- **Before every push**, scan what's about to go out, not just the working tree. Run `git log -p origin/main..HEAD` (or `git log -p` for the first push) through a check for the values in `Secrets.local.json` (including `pcHelperToken` and the host in `pcHelperURL`) and for `.ts.net` names other than `example.ts.net`. If anything matches, don't push; tell the user. A pushed secret must be treated as leaked: rotate it in the Tuya console. For a leaked helper token, run `uninstall.ps1 -RemoveConfig` and reinstall on the PC, then pair again.
+- **Before every push**, scan what's about to go out, not just the working tree. Run `git log -p origin/main..HEAD` (or `git log -p` for the first push) through a check for the values in `Secrets.local.json` (`haToken`, the host in `haURL`, `deviceId`, `pcHelperToken` and the host in `pcHelperURL`), the real plugs' hardware addresses and Home Assistant IDs, and for `.ts.net` names other than `example.ts.net`. If anything matches, don't push; tell the user. A pushed secret must be treated as leaked: for the Home Assistant token, delete it in the user profile there and make a new one. For a leaked helper token, run `uninstall.ps1 -RemoveConfig` and reinstall on the PC, then pair again.
 
 ## Working conventions
 

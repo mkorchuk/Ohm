@@ -1,4 +1,4 @@
-# 3. Safe PC shutdown: Tailscale and the Windows helper
+# 2. Safe PC shutdown: Tailscale and the Windows helper
 
 When the PC is running, Ohm's **Shut Down PC** does three things:
 
@@ -10,12 +10,14 @@ To ask Windows, Ohm needs a small **Ohm Helper** service on the PC, and a privat
 
 ```
 iPhone / Mac ──Tailscale (HTTPS)──▶ tailscale serve ──▶ Ohm Helper on 127.0.0.1:47123 ──▶ shutdown.exe /s /t 0
-      └──────────── Tuya cloud ──────────▶ plug (switched off only once the watts drop)
+      └──────Tailscale (HTTPS)──▶ Home Assistant ──▶ plug (switched off only once the watts drop)
 ```
 
 If anything fails (Tailscale is off, the token is wrong, an app blocks the shutdown, or 3 minutes pass), **the plug stays on**.
 
 ## 1. Tailscale on all three devices
+
+If you followed [guide 1](01-mini-pc-home-assistant.md), the iPhone and the Mac already have it.
 
 1. Create a Tailscale account and install it on the **PC**, the **iPhone** and the **Mac**. Sign in with the same account on all three.
 2. **On the PC, let Tailscale run before anyone logs in.** Right-click the Tailscale tray icon → **Preferences** → turn on **Run unattended**. After the BIOS powers the PC on, it sits at the login screen, and Ohm still has to reach it there.
@@ -62,10 +64,14 @@ Running `install.ps1` again updates the helper and keeps the token. Run it witho
 
 ## 4. Pair Ohm
 
+In Ohm, the plug must have **This plug powers a PC** turned on (plug screen → **Name and type**).
+
 - **iPhone:** double-click the Ω tray icon on the PC (or right-click → **Pair iPhone or Mac…**), point the iPhone Camera at the QR code, and open the link in Ohm. Pick the plug that powers the PC, then tap **Link**.
 - **Mac:** in Ohm, open the plug → **PC helper**. Enter the address and token from the tray window, then tap **Link PC Helper**.
 
 Helper links are stored in the Keychain with iCloud sync, so pairing one device usually covers the other.
+
+**Moving the PC to another plug:** pair again and pick the new plug. A link made before Ohm used Home Assistant is offered on the new plug's **PC helper** screen; use it only if that plug now powers the same PC.
 
 ## 5. Test it
 
@@ -77,7 +83,7 @@ Helper links are stored in the Keychain with iCloud sync, so pairing one device 
 3. **For real:** run `install.ps1` again without `-DryRun`. Then **Shut Down PC**:
    - Windows shuts down cleanly.
    - The watts drop below 15 W.
-   - Ohm switches the plug off, and Smart Life shows it off.
+   - Ohm switches the plug off, and Home Assistant shows it off.
 4. **Power on:** switch the plug on in Ohm. The PC boots (step 2), and **PC helper** shows the PC as reachable even before you log in.
 
 ## Troubleshooting
