@@ -11,6 +11,8 @@ enum LivePoll {
     static let plugScreen: Duration = .seconds(3)
     /// The home screen's device list. Paused while a plug screen is open on top of it.
     static let home: Duration = .seconds(10)
+    /// Energy history, on any screen that shows it.
+    static let usage: Duration = .seconds(60)
     /// A window that's on screen while Ohm isn't the frontmost app (Mac).
     static let notFrontmost: Duration = .seconds(30)
 }
