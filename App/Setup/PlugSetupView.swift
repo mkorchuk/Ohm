@@ -363,7 +363,7 @@ private struct ProgressPage: View {
         case .wifi: "Join “\(model.ssid)”"
         case .password: "Set the password"
         case .homeAssistant: "Add to Home Assistant"
-        case .accessPoint: "Turn off the plug's own Wi-Fi"
+        case .setupAccess: "Turn off its Bluetooth control and own Wi-Fi"
         }
     }
 

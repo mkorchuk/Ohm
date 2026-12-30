@@ -146,7 +146,7 @@ private struct Rig {
             "- wifi", "WiFi.SetConfig", "WiFi.GetStatus", "WiFi.GetStatus", "WiFi.GetStatus",
             "- password", "Shelly.GetDeviceInfo", "save aabbcc001122", "Shelly.SetAuth", "Shelly.GetDeviceInfo",
             "- homeAssistant", "close", "HA POST flow", "HA POST f1", "HA POST f1",
-            "- accessPoint", "HA POST command",
+            "- setupAccess", "HA POST command", "HA POST command",
         ])
     }
 
@@ -163,8 +163,9 @@ private struct Rig {
             "ha1": "ac95417bbe3d0624995843f7443d9d0e548142e658d327ac48da3b38fad90041",
         ]])
         #expect(await rig.flowInputs() == [["host": "192.0.2.7", "port": 80], ["password": .string(Rig.password)]])
-        #expect(await rig.transport.requests.last?.json == [
-            "device_id": "d1", "command": "WiFi.SetConfig", "params": ["config": ["ap": ["enable": false]]],
+        #expect(await rig.transport.requests.suffix(2).map(\.json) == [
+            ["device_id": "d1", "command": "BLE.SetConfig", "params": ["config": ["rpc": ["enable": false]]]],
+            ["device_id": "d1", "command": "WiFi.SetConfig", "params": ["config": ["ap": ["enable": false]]]],
         ])
         // Nothing may switch the plug.
         #expect(!rig.log.all.contains("Switch.Set"))
@@ -363,7 +364,7 @@ private struct Rig {
         let rig = Rig(command: .init(status: 500, json: #"{"message":"offline"}"#))
         await #expect(throws: HomeAssistantError.plug("offline")) { try await rig.run() }
         await #expect(throws: HomeAssistantError.plug("offline")) { try await rig.run() }
-        #expect(rig.log.all.suffix(2) == ["- accessPoint", "HA POST command"])
+        #expect(rig.log.all.suffix(2) == ["- setupAccess", "HA POST command"])
         #expect(rig.log.all.filter { $0 == "HA POST flow" }.count == 1)
     }
 

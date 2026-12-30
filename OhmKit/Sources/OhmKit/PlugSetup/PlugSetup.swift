@@ -66,7 +66,7 @@ extension PlugSetupError: LocalizedError {
 /// point. Nothing here switches the plug.
 public actor PlugSetup {
     public enum Step: Int, Sendable, CaseIterable, Comparable {
-        case settings, wifi, password, homeAssistant, accessPoint
+        case settings, wifi, password, homeAssistant, setupAccess
 
         public static func < (a: Step, b: Step) -> Bool { a.rawValue < b.rawValue }
     }
@@ -154,7 +154,7 @@ public actor PlugSetup {
             case .wifi: try await join(plan.wifi)
             case .password: try await protect(info, with: plan.plugPassword)
             case .homeAssistant: try await addToHomeAssistant(info)
-            case .accessPoint: try await closeAccessPoint()
+            case .setupAccess: try await closeSetupAccess()
             }
             finished.insert(step)
         }
@@ -251,10 +251,12 @@ public actor PlugSetup {
         throw wasThere && isListed ? PlugSetupError.oldEntryInHomeAssistant : .notReadyInHomeAssistant
     }
 
-    /// The plug's own open Wi-Fi network is only for setup. Newer firmware turns it off by itself.
-    private func closeAccessPoint() async throws {
+    /// The plug's own open Wi-Fi network and its control over Bluetooth are only for setup.
+    /// Firmware doesn't always turn them off by itself.
+    private func closeSetupAccess() async throws {
         guard let plug else { throw PlugSetupError.notReadyInHomeAssistant }
-        try await ShellyPlug(client: client, deviceID: plug.homeAssistantID)
-            .run("WiFi.SetConfig", ["config": ["ap": ["enable": false]]])
+        let plugThere = ShellyPlug(client: client, deviceID: plug.homeAssistantID)
+        try await plugThere.run("BLE.SetConfig", ["config": ["rpc": ["enable": false]]])
+        try await plugThere.run("WiFi.SetConfig", ["config": ["ap": ["enable": false]]])
     }
 }
