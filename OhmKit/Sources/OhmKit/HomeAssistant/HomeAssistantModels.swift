@@ -46,17 +46,22 @@ public struct SetupStep: Decodable, Sendable, Equatable {
 
     public var flowID: String?
     public var kind: Kind
+    /// Names of the form's fields.
+    public var fields: [String]
 
-    enum CodingKeys: String, CodingKey { case type, flow_id, step_id, errors, reason }
+    enum CodingKeys: String, CodingKey { case type, flow_id, step_id, errors, reason, data_schema }
 
-    public init(flowID: String?, kind: Kind) {
+    public init(flowID: String?, kind: Kind, fields: [String] = []) {
         self.flowID = flowID
         self.kind = kind
+        self.fields = fields
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         flowID = try c.decodeIfPresent(String.self, forKey: .flow_id)
+        let schema = try? c.decodeIfPresent([JSONValue].self, forKey: .data_schema)
+        fields = schema?.compactMap { $0["name"]?.stringValue } ?? []
         switch try c.decode(String.self, forKey: .type) {
         case "form":
             kind = .form(
