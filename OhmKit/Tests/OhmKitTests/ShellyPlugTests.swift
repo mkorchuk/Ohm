@@ -45,6 +45,14 @@ import Testing
         await #expect(transport.requests.count == 1)
     }
 
+    /// The user was told "turns on in 15 min", so a plug that's on by now must not get a countdown to off.
+    @Test func countdownStopsIfThePlugWasSwitchedMeanwhile() async throws {
+        let transport = transport(Fixtures.status(on: true), ok)
+        await #expect(throws: HomeAssistantError.self) { try await Fixtures.plug(transport).startCountdown(seconds: 900, from: false) }
+        #expect(await transport.requests.count == 1)
+        #expect(try await Fixtures.plug(self.transport(Fixtures.status(on: true), ok)).startCountdown(seconds: 900, from: true))
+    }
+
     @Test func cancelKeepsTheStateAndChecksTheTimerIsGone() async throws {
         let running = Fixtures.status(timer: (1_700_000_000, 600))
         let transport = transport(running, ok, Fixtures.status())

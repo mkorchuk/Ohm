@@ -209,18 +209,19 @@ struct PlugDetailView: View {
         case .loading: "…"
         case .failed: "Retry"
         case .loaded:
-            switch model.schedules.filter(\.isEnabled).count {
-            case 0: model.schedules.isEmpty ? "Add" : "All off"
+            switch model.schedules.filter({ $0.isActive(in: model.scheduleTimeZone) }).count {
+            case 0: model.schedules.isEmpty ? "Add" : "None on"
             case let n: "\(n) on"
             }
         }
     }
 
     @ViewBuilder private var timerDetail: some View {
-        if let end = model.countdownEnds, end > Date() {
+        if let countdown = model.countdown {
+            let now = Date()
             HStack(spacing: 6) {
-                Text(model.countdownTurnsOn ? "On in" : "Off in")
-                Text(timerInterval: Date()...end, countsDown: true).monospacedDigit()
+                Text(countdown.turnsOn ? "On in" : "Off in")
+                Text(timerInterval: now...max(now, countdown.ends), countsDown: true).monospacedDigit()
             }
             .foregroundStyle(palette.accent)
         } else {

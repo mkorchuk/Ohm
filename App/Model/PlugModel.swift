@@ -23,12 +23,38 @@ final class PlugModel {
 
     private(set) var schedules: [PlugSchedule] = []
     /// Schedules on the plug that aren't plain on/off times. Left untouched.
-    private(set) var otherTimerCount = 0
+    private(set) var otherScheduleCount = 0
     private(set) var schedulesState: SchedulesState = .loading
+    /// Why the last reload failed, while an older list is still shown.
+    private(set) var schedulesError: String?
+    /// IDs of the schedules being turned on or off right now.
+    private(set) var busySchedules: Set<Int> = []
+    /// The zone schedule times are in; nil until the plug reports one.
+    private(set) var plugTimeZone: TimeZone?
+    private let scheduleStore: PlugScheduleStore
+    /// Goes up when a change starts and ends, so a list read in between isn't used.
+    private var scheduleChanges = 0
+
+    struct Countdown: Equatable {
+        var ends: Date
+        /// The switch state it sets when it ends (it flips the switch).
+        var turnsOn: Bool
+    }
+
+    /// The running countdown, from the plug itself. It keeps running while the plug can't be
+    /// read, so a failed reading doesn't clear it before its end.
+    private(set) var countdown: Countdown?
+
+    /// Goes up when a command starts and ends, so a reading taken in between isn't used.
+    private var commands = 0
+    /// A failed command's message stays until then, even if the next reading works.
+    private var keepErrorUntil = Date.distantPast
 
     init(device: SmartDevice, client: HomeAssistantClient) {
         self.device = device
-        self.plug = ShellyPlug(client: client, deviceID: device.homeAssistantID)
+        let plug = ShellyPlug(client: client, deviceID: device.homeAssistantID)
+        self.plug = plug
+        self.scheduleStore = PlugScheduleStore(plug: plug)
     }
 
     var computerState: ComputerPowerState {
@@ -41,17 +67,22 @@ final class PlugModel {
     /// Reads the plug. Returns the error, if any, for the caller's backoff.
     @discardableResult
     func refresh() async -> Error? {
+        let commandsBefore = commands
         do {
-            reading = try await plug.reading()
+            let fresh = try await plug.reading()
+            guard commandsBefore == commands else { return nil } // Read before a command, so out of date.
+            reading = fresh
+            countdown = fresh.countdownEnds.map { Countdown(ends: $0, turnsOn: fresh.isOn != true) }
             isOnline = true
             lastUpdated = Date()
-            lastError = nil
+            if Date() > keepErrorUntil { lastError = nil }
             return nil
         } catch is CancellationError {
             return nil
         } catch {
             // Without a fresh reading, switching off can't be judged safe, so drop the old one.
             reading = nil
+            if let countdown, countdown.ends <= Date() { self.countdown = nil }
             isOnline = (error as? HomeAssistantError)?.isAboutThePlug != true
             lastError = error.localizedDescription
             return error
@@ -66,15 +97,21 @@ final class PlugModel {
         }
     }
 
-    /// Sends a command, then reads the plug again. A failed command's message stays on screen.
+    /// Sends a command, then reads the plug again. A failed command's message stays on screen for a while.
     private func send(_ command: () async throws -> Void) async {
         isSending = true
         defer { isSending = false }
+        commands += 1
+        lastError = nil
+        keepErrorUntil = .distantPast
         do {
             try await command()
+            commands += 1
             await refresh()
         } catch {
+            commands += 1
             lastError = error.localizedDescription
+            keepErrorUntil = Date().addingTimeInterval(15)
         }
     }
 
@@ -82,14 +119,9 @@ final class PlugModel {
 
     var hasCountdown: Bool { device.capabilities.contains(.countdown) }
 
-    /// When the running countdown ends, from the plug itself.
-    var countdownEnds: Date? { reading?.countdownEnds }
-
-    /// The switch state the countdown will set when it ends (it flips the switch).
-    var countdownTurnsOn: Bool { !(reading?.isOn ?? false) }
-
-    func startCountdown(seconds: Int) async {
-        await send { try await self.plug.startCountdown(seconds: seconds) }
+    /// Starts a countdown that ends with the plug on or off, as the user was told it would.
+    func startCountdown(seconds: Int, turningOn: Bool) async {
+        await send { try await self.plug.startCountdown(seconds: seconds, from: !turningOn) }
     }
 
     func cancelCountdown() async {
@@ -98,16 +130,91 @@ final class PlugModel {
 
     // MARK: Schedules
 
+    /// For showing dates. Until the plug reports its zone, this device's is the best guess.
+    var scheduleTimeZone: TimeZone { plugTimeZone ?? .current }
+
+    /// Says which time zone schedules use, when the plug's clock and this device's differ.
+    var timeZoneNote: String? {
+        guard let plugTimeZone, !plugTimeZone.matches(.current) else { return nil }
+        let name = plugTimeZone.localizedName(for: .generic, locale: .current) ?? plugTimeZone.identifier
+        return "Times are in the plug's time zone: \(name)."
+    }
+
     func loadSchedules() async {
-        schedulesState = .loaded
+        let changes = scheduleChanges
+        do {
+            let contents = try await scheduleStore.load()
+            guard changes == scheduleChanges else { return } // Read before a change, so out of date.
+            schedules = contents.schedules
+            otherScheduleCount = contents.otherCount
+            plugTimeZone = contents.timeZone
+            schedulesState = .loaded
+            schedulesError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            // A list that's already on screen is more useful than only an error.
+            if schedulesState == .loaded {
+                schedulesError = error.localizedDescription
+            } else {
+                schedulesState = .failed(error.localizedDescription)
+            }
+        }
     }
 
     /// Adds or updates a schedule. Returns an error message, or nil on success.
     func save(_ schedule: PlugSchedule) async -> String? {
-        "Schedules aren't built yet."
+        let shown = schedules.first { $0.jobID == schedule.jobID }
+        if schedule.jobID != nil, shown == nil { return PlugScheduleError.changedElsewhere.localizedDescription }
+        return await changeSchedules {
+            self.show(try await self.scheduleStore.save(schedule, replacing: shown))
+        }
     }
 
-    func setEnabled(_ enabled: Bool, for schedule: PlugSchedule) async {}
+    /// Returns an error message, or nil on success.
+    func setEnabled(_ isEnabled: Bool, for schedule: PlugSchedule) async -> String? {
+        guard let id = schedule.jobID, !busySchedules.contains(id) else { return nil }
+        busySchedules.insert(id)
+        defer { busySchedules.remove(id) }
+        return await changeSchedules {
+            var optimistic = schedule
+            optimistic.isEnabled = isEnabled
+            self.show(optimistic)
+            do {
+                self.show(try await self.scheduleStore.setEnabled(isEnabled, for: schedule))
+            } catch {
+                self.show(schedule)
+                throw error
+            }
+        }
+    }
 
-    func delete(_ schedule: PlugSchedule) async -> String? { nil }
+    /// Returns an error message, or nil on success.
+    func delete(_ schedule: PlugSchedule) async -> String? {
+        guard let id = schedule.jobID, let shown = schedules.first(where: { $0.jobID == id }) else { return nil }
+        return await changeSchedules {
+            try await self.scheduleStore.delete(shown)
+            self.schedules.removeAll { $0.jobID == id }
+        }
+    }
+
+    private func show(_ schedule: PlugSchedule) {
+        schedules.removeAll { $0.jobID == schedule.jobID }
+        schedules.append(schedule)
+        schedules.sort(by: PlugSchedule.isEarlier)
+    }
+
+    private func changeSchedules(_ change: () async throws -> Void) async -> String? {
+        scheduleChanges += 1
+        do {
+            try await change()
+            scheduleChanges += 1
+            return nil
+        } catch {
+            scheduleChanges += 1
+            // The plug may have done it even though the answer got lost, or the list was out of date.
+            Task { await loadSchedules() }
+            return error.localizedDescription
+        }
+    }
 }

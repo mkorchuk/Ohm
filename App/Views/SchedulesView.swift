@@ -17,8 +17,8 @@ struct SchedulesView: View {
                     .foregroundStyle(palette.text)
                     .padding(.bottom, 8)
                 content
-                if let actionError {
-                    Label(actionError, systemImage: "exclamationmark.triangle.fill")
+                if let error = actionError ?? model.schedulesError {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote)
                         .foregroundStyle(.orange)
                 }
@@ -35,7 +35,10 @@ struct SchedulesView: View {
             }
         }
         .task { await model.loadSchedules() }
-        .refreshable { await model.loadSchedules() }
+        .refreshable {
+            actionError = nil
+            await model.loadSchedules()
+        }
         .sheet(item: $editing) { schedule in
             ScheduleEditor(model: model, schedule: schedule).macSheetSize(height: 600)
         }
@@ -65,22 +68,40 @@ struct SchedulesView: View {
                     }
                 }
             }
-            ForEach(model.schedules) { schedule in
-                ScheduleRow(schedule: schedule) { enabled in
-                    Task { await model.setEnabled(enabled, for: schedule) }
-                }
-                .onTapGesture { editing = schedule }
-                .contextMenu {
-                    Button("Delete", systemImage: "trash", role: .destructive) {
-                        Task { actionError = await model.delete(schedule) }
-                    }
+            // Every minute, so a one-off turns to "Done" while the list is open.
+            TimelineView(.everyMinute) { _ in
+                VStack(spacing: 12) {
+                    ForEach(model.schedules) { row($0) }
                 }
             }
             AddRow(title: "Add a schedule") { editing = Self.newSchedule() }
-            if model.otherTimerCount > 0 {
-                Text("\(model.otherTimerCount) other timer\(model.otherTimerCount == 1 ? "" : "s") on this plug (made elsewhere) \(model.otherTimerCount == 1 ? "isn't" : "aren't") shown here.")
+            if let note = model.timeZoneNote {
+                Text(note)
                     .font(.footnote)
                     .foregroundStyle(palette.secondary)
+            }
+            if model.otherScheduleCount > 0 {
+                Text(model.otherScheduleCount == 1
+                    ? "1 other schedule on this plug does more than turn it on or off at a set time, so Ohm leaves it alone."
+                    : "\(model.otherScheduleCount) other schedules on this plug do more than turn it on or off at a set time, so Ohm leaves them alone.")
+                    .font(.footnote)
+                    .foregroundStyle(palette.secondary)
+            }
+        }
+    }
+
+    private func row(_ schedule: PlugSchedule) -> some View {
+        ScheduleRow(
+            schedule: schedule,
+            timeZone: model.scheduleTimeZone,
+            isBusy: schedule.jobID.map(model.busySchedules.contains) ?? false
+        ) { enabled in
+            Task { actionError = await model.setEnabled(enabled, for: schedule) }
+        }
+        .onTapGesture { editing = schedule }
+        .contextMenu {
+            Button("Delete", systemImage: "trash", role: .destructive) {
+                Task { actionError = await model.delete(schedule) }
             }
         }
     }
@@ -93,9 +114,12 @@ struct SchedulesView: View {
 private struct ScheduleRow: View {
     @Environment(\.palette) private var palette
     let schedule: PlugSchedule
+    let timeZone: TimeZone
+    let isBusy: Bool
     let onToggle: (Bool) -> Void
 
     var body: some View {
+        let isActive = schedule.isActive(in: timeZone)
         Card {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -103,7 +127,7 @@ private struct ScheduleRow: View {
                         .font(.system(size: 40, weight: .semibold))
                         .tracking(-1.5)
                         .monospacedDigit()
-                        .foregroundStyle(schedule.isEnabled ? palette.text : palette.secondary)
+                        .foregroundStyle(isActive ? palette.text : palette.secondary)
                     HStack(spacing: 6) {
                         Text(schedule.turnOn ? "On" : "Off")
                             .font(.system(size: 13, weight: .semibold))
@@ -111,13 +135,14 @@ private struct ScheduleRow: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(schedule.turnOn ? palette.accentSoft : palette.muted, in: .capsule)
-                        Text(ScheduleFormat.days(schedule))
+                        Text(ScheduleFormat.status(schedule, in: timeZone))
                             .font(.system(size: 15))
                             .foregroundStyle(palette.secondary)
                     }
                 }
+                .opacity(schedule.isPast(in: timeZone) ? 0.6 : 1)
                 Spacer()
-                PowerSwitch(isOn: schedule.isEnabled, isBusy: false) { onToggle(!schedule.isEnabled) }
+                PowerSwitch(isOn: isActive, isBusy: isBusy) { onToggle(!isActive) }
                     .accessibilityLabel("Schedule enabled")
             }
         }
@@ -156,16 +181,20 @@ struct ScheduleEditor: View {
     @State private var isSaving = false
     @State private var error: String?
 
-    private var isNew: Bool { schedule.timerID == nil }
+    private var isNew: Bool { schedule.jobID == nil }
 
+    /// On a fixed winter day: on the day the clocks change, today may not have the time at all.
     private var timeBinding: Binding<Date> {
-        Binding {
-            Calendar.current.date(bySettingHour: schedule.hour, minute: schedule.minute, second: 0, of: Date()) ?? Date()
+        let calendar = Calendar(identifier: .gregorian)
+        return Binding {
+            calendar.date(from: DateComponents(
+                year: 2025, month: 1, day: 15, hour: schedule.hour, minute: schedule.minute
+            )) ?? Date()
         } set: { date in
-            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+            let parts = calendar.dateComponents([.hour, .minute], from: date)
             schedule.hour = parts.hour ?? 0
             schedule.minute = parts.minute ?? 0
-            schedule.oneOffDate = nil // re-pick the next occurrence of the new time
+            schedule.oneOffDay = nil // re-pick the next occurrence of the new time
         }
     }
 
@@ -191,13 +220,19 @@ struct ScheduleEditor: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(palette.secondary)
                         WeekdayChips(selection: $schedule.weekdays)
-                            .onChange(of: schedule.weekdays) { schedule.oneOffDate = nil }
-                        Text(ScheduleFormat.days(schedule))
+                            .onChange(of: schedule.weekdays) { schedule.oneOffDay = nil }
+                        Text(ScheduleFormat.days(schedule, once: model.plugTimeZone.map { schedule.upcomingDay(in: $0) }))
                             .font(.system(size: 15))
                             .foregroundStyle(palette.secondary)
                     }
 
-                    if !schedule.turnOn {
+                    if let note = model.timeZoneNote {
+                        Text(note)
+                            .font(.footnote)
+                            .foregroundStyle(palette.secondary)
+                    }
+
+                    if !schedule.turnOn && model.device.powersPC {
                         Label("Turning the plug off cuts power to the PC. Make sure Windows is shut down by then.",
                               systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote)
@@ -286,14 +321,20 @@ private struct WeekdayChips: View {
 }
 
 enum ScheduleFormat {
-    static func days(_ schedule: PlugSchedule) -> String {
+    /// The days, or for a one-off whether it's still to come.
+    static func status(_ schedule: PlugSchedule, in timeZone: TimeZone) -> String {
+        guard schedule.isPast(in: timeZone), let day = schedule.oneOffDay else {
+            return days(schedule, once: schedule.oneOffDay)
+        }
+        // The plug leaves a one-off enabled when it runs, so a disabled one never ran.
+        return "\(schedule.isEnabled ? "Done" : "Skipped"), \(text(day))"
+    }
+
+    /// - Parameter once: the day to show for a one-off.
+    static func days(_ schedule: PlugSchedule, once: PlugSchedule.Day?) -> String {
         let days = schedule.weekdays
         switch days {
-        case []:
-            if let date = schedule.oneOffDate.flatMap(parseDate) {
-                return "Once, \(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))"
-            }
-            return "Once"
+        case []: return once.map { "Once, \(text($0))" } ?? "Once"
         case Set(Weekday.allCases): return "Every day"
         case Weekday.workdays: return "Weekdays"
         case Weekday.weekend: return "Weekends"
@@ -306,10 +347,10 @@ enum ScheduleFormat {
         }
     }
 
-    private static func parseDate(_ text: String) -> Date? {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = "yyyyMMdd"
-        return formatter.date(from: text)
+    private static func text(_ day: PlugSchedule.Day) -> String {
+        // Noon, so the clocks changing can't move it to another day.
+        let parts = DateComponents(year: day.year, month: day.month, day: day.day, hour: 12)
+        guard let date = Calendar(identifier: .gregorian).date(from: parts) else { return "" }
+        return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
     }
 }

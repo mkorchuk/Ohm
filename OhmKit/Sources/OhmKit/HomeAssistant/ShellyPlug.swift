@@ -26,10 +26,15 @@ public struct ShellyPlug: Sendable {
     ///
     /// `Switch.Set` always sets the switch too, so this sends back the state the plug reports
     /// right now. A stale state could cut the PC's power, so without a fresh one it fails.
+    /// - Parameter expected: the state the user was shown. If the plug has been switched since, the
+    ///   countdown would do the opposite of what they asked for, so it isn't started.
     /// - Returns: the switch state the countdown started from.
     @discardableResult
-    public func startCountdown(seconds: Int) async throws -> Bool {
+    public func startCountdown(seconds: Int, from expected: Bool? = nil) async throws -> Bool {
         let isOn = try await currentState()
+        if let expected, expected != isOn {
+            throw HomeAssistantError.plug("It was just switched \(isOn ? "on" : "off"). Check the timer and start it again.")
+        }
         try await run("Switch.Set", ["id": 0, "on": .bool(isOn), "toggle_after": .int(seconds)])
         return isOn
     }

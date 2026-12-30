@@ -11,15 +11,20 @@ struct TimerSheet: View {
     @State private var confirmingCut = false
 
     private static let presets = [15, 30, 60, 120, 240]
-    private var turnsOn: Bool { model.countdownTurnsOn }
+    /// What a new countdown would do: the plug flips its switch. Nil without a fresh reading.
+    private var turnsOn: Bool? { model.reading?.isOn.map { !$0 } }
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 24) {
-                if let end = model.countdownEnds, end > Date() {
-                    running(until: end)
+                // Shown until the plug itself says it's over, so 0:00 can stay for a moment.
+                if let countdown = model.countdown {
+                    running(countdown)
                 } else {
                     picker
+                }
+                if let error = model.lastError {
+                    Label(error, systemImage: "xmark.octagon.fill").font(.footnote).foregroundStyle(.red)
                 }
                 Spacer(minLength: 0)
             }
@@ -33,7 +38,7 @@ struct TimerSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }
             .confirmationDialog("The PC is still running", isPresented: $confirmingCut, titleVisibility: .visible) {
-                Button("Start Timer Anyway", role: .destructive) { start() }
+                Button("Start Timer Anyway", role: .destructive) { start(turningOn: false) }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("When the timer ends the plug switches off and cuts power to the PC. Shut Windows down before then.")
@@ -42,17 +47,18 @@ struct TimerSheet: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func running(until end: Date) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(turnsOn ? "Turns on in" : "Turns off in")
+    private func running(_ countdown: PlugModel.Countdown) -> some View {
+        let now = Date()
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(countdown.turnsOn ? "Turns on in" : "Turns off in")
                 .font(.system(size: 16))
                 .foregroundStyle(palette.secondary)
-            Text(timerInterval: Date()...end, countsDown: true)
+            Text(timerInterval: now...max(now, countdown.ends), countsDown: true)
                 .font(.system(size: 72, weight: .semibold))
                 .tracking(-3)
                 .monospacedDigit()
                 .foregroundStyle(palette.text)
-            Text("at \(end.formatted(date: .omitted, time: .shortened))")
+            Text("at \(countdown.ends.formatted(date: .omitted, time: .shortened))")
                 .font(.system(size: 16))
                 .foregroundStyle(palette.secondary)
             Button {
@@ -73,7 +79,7 @@ struct TimerSheet: View {
     private var picker: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(turnsOn ? "Turn on after" : "Turn off after")
+                Text(turnsOn.map { $0 ? "Turn on after" : "Turn off after" } ?? "Switch after")
                     .font(.system(size: 16))
                     .foregroundStyle(palette.secondary)
                 Text(Self.label(minutes))
@@ -100,18 +106,15 @@ struct TimerSheet: View {
             Stepper("Adjust by 5 minutes", value: $minutes, in: 5...1440, step: 5)
                 .foregroundStyle(palette.text)
 
-            if !turnsOn && model.device.powersPC {
+            if turnsOn == false && model.device.powersPC {
                 Label("Turning the plug off cuts power to the PC.", systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote)
                     .foregroundStyle(.orange)
             }
 
-            if let error = model.lastError {
-                Label(error, systemImage: "xmark.octagon.fill").font(.footnote).foregroundStyle(.red)
-            }
-
             Button {
-                if model.wouldCutRunningPC { confirmingCut = true } else { start() }
+                guard let turnsOn else { return }
+                if model.wouldCutRunningPC { confirmingCut = true } else { start(turningOn: turnsOn) }
             } label: {
                 Text("Start Timer")
                     .font(.system(size: 17, weight: .semibold))
@@ -120,13 +123,13 @@ struct TimerSheet: View {
                     .background(palette.accent, in: .capsule)
             }
             .buttonStyle(.plain)
-            .disabled(model.isSending || model.reading == nil)
+            .disabled(model.isSending || turnsOn == nil)
         }
         .sensoryFeedback(.selection, trigger: minutes)
     }
 
-    private func start() {
-        Task { await model.startCountdown(seconds: minutes * 60) }
+    private func start(turningOn: Bool) {
+        Task { await model.startCountdown(seconds: minutes * 60, turningOn: turningOn) }
     }
 
     static func label(_ minutes: Int) -> String {
