@@ -3,138 +3,217 @@ import Testing
 @testable import OhmKit
 
 @Suite struct UsageHistoryTests {
-    var calendar: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "UTC")!
-        return c
-    }()
+    let calendar = Calendar.warsaw
 
-    /// 2026-12-11 00:00:00 UTC
-    let midnight = Date(timeIntervalSince1970: 1_796_947_200)
+    func period(_ kind: UsagePeriod.Kind, _ date: Date) -> UsagePeriod { UsagePeriod(kind, containing: date, calendar: calendar) }
 
-    func at(_ hour: Int, _ minute: Int = 0) -> Date { midnight.addingTimeInterval(TimeInterval(hour * 3600 + minute * 60)) }
-
-    @Test func mergeDeduplicatesByDateAndKeepsOrder() {
-        var history = UsageHistory(power: [PowerSample(date: at(2), watts: 10), PowerSample(date: at(1), watts: 5)])
-        history.merge(UsageHistory(power: [PowerSample(date: at(2), watts: 10), PowerSample(date: at(3), watts: 7)]))
-        #expect(history.power.map(\.date) == [at(1), at(2), at(3)])
+    /// `count` hours of `kWh` each.
+    func hours(from start: Date, _ count: Int, kWh: Double) -> [EnergySample] {
+        (0..<count).map { EnergySample(start: start.addingTimeInterval(Double($0) * 3600), kWh: kWh) }
     }
 
-    @Test func pruneDropsOldSamples() {
-        var history = UsageHistory(
-            power: [PowerSample(date: at(1), watts: 1), PowerSample(date: at(5), watts: 1)],
-            energy: [EnergySample(date: at(1), kWh: 1), EnergySample(date: at(5), kWh: 1)]
-        )
-        history.prune(powerBefore: at(3), energyBefore: at(0))
-        #expect(history.power.count == 1)
-        #expect(history.energy.count == 2)
+    func fiveMinutes(from start: Date, _ count: Int, kWh: Double) -> [EnergySample] {
+        (0..<count).map { EnergySample(start: start.addingTimeInterval(Double($0) * 300), kWh: kWh) }
     }
 
-    @Test func bucketsEnergyByHourIncludingEmptyHours() {
-        let history = UsageHistory(energy: [
-            EnergySample(date: at(1, 0), kWh: 0.05),   // period ending exactly 01:00 → hour 0
-            EnergySample(date: at(1, 30), kWh: 0.04),  // hour 1
-            EnergySample(date: at(2, 0), kWh: 0.06),   // hour 1
-            EnergySample(date: at(5, 10), kWh: 0.02),  // outside the interval
-        ])
-        let buckets = history.energyBuckets(by: .hour, in: DateInterval(start: midnight, end: at(4)), calendar: calendar)
-        #expect(buckets.map(\.start) == [at(0), at(1), at(2), at(3)])
-        #expect(buckets.map { ($0.kWh * 1000).rounded() } == [50, 100, 0, 0])
+    func power(from start: Date, _ count: Int, watts: Double, peak: Double? = nil) -> [PowerSample] {
+        (0..<count).map {
+            let start = start.addingTimeInterval(Double($0) * 300)
+            return PowerSample(start: start, end: start.addingTimeInterval(300), watts: watts, peakWatts: peak)
+        }
     }
 
-    @Test func bucketsEnergyByDay() {
-        let history = UsageHistory(energy: [
-            EnergySample(date: at(-2), kWh: 0.5),  // previous day
-            EnergySample(date: at(10), kWh: 0.25),
-            EnergySample(date: at(20), kWh: 0.25),
-        ])
-        let buckets = history.energyBuckets(by: .day, in: DateInterval(start: at(-24), end: at(24)), calendar: calendar)
-        #expect(buckets.map(\.kWh) == [0.5, 0.5])
+    func add(_ samples: [PowerSample], to history: inout UsageHistory) {
+        history.merge(power: samples, from: calendar.startOfDay(for: samples[0].start), checkedTo: samples.last!.end,
+                      keepingFrom: .distantPast, calendar: calendar)
     }
 
-    @Test func statsAreTimeWeightedAndCarryInThePreviousReading() {
-        // 100 W from before the interval until 01:00, then 5 W (PC off) until 02:00.
-        let history = UsageHistory(
-            power: [PowerSample(date: at(-1), watts: 100), PowerSample(date: at(1), watts: 5)],
-            energy: [EnergySample(date: at(0, 30), kWh: 0.05), EnergySample(date: at(1), kWh: 0.05)]
-        )
-        let stats = history.stats(in: DateInterval(start: midnight, end: at(24)), now: at(2))
-        #expect(stats.averageWattsWhileOn == 100)
-        #expect(stats.peakWatts == 100)
-        #expect(stats.runningTime == 3600)
-        #expect((stats.totalKWh * 1000).rounded() == 100)
+    // MARK: Energy
+
+    @Test func anHourIsNeverCountedTwice() {
+        let ten = Date.warsaw(2027, 1, 5, 10), day = period(.day, ten)
+        var history = UsageHistory()
+        history.merge(hours: hours(from: ten, 1, kWh: 0.12))
+        // The hour that's already there, and the current one.
+        history.merge(recentEnergy: fiveMinutes(from: ten, 18, kWh: 0.01))
+        #expect(history.recentEnergy.count == 6)
+        #expect(abs(history.energyUsed(in: day.interval)! - 0.18) < 1e-9)
+
+        // The current hour's own row appears and replaces its 5-minute rows.
+        history.merge(hours: hours(from: .warsaw(2027, 1, 5, 11), 1, kWh: 0.125))
+        #expect(history.recentEnergy.isEmpty)
+        #expect(abs(history.energyUsed(in: day.interval)! - 0.245) < 1e-9)
     }
 
-    @Test func statsWithoutPowerDataHaveNoAverage() {
-        let stats = UsageHistory().stats(in: DateInterval(start: midnight, end: at(24)), now: at(2))
+    @Test func hoursWithoutTheirRowUseFiveMinuteOnes() {
+        // 10:00's hourly row is late: both it and the current hour come from 5-minute rows.
+        let nine = Date.warsaw(2027, 1, 5, 9)
+        var history = UsageHistory()
+        history.merge(hours: hours(from: nine, 1, kWh: 0.1))
+        history.merge(recentEnergy: fiveMinutes(from: .warsaw(2027, 1, 5, 10), 15, kWh: 0.01))
+        let buckets = history.energyBuckets(for: period(.day, nine))
+        #expect(buckets[8].kWh == nil)
+        #expect(buckets[9].kWh == 0.1)
+        #expect(abs(buckets[10].kWh! - 0.12) < 1e-9)
+        #expect(abs(buckets[11].kWh! - 0.03) < 1e-9)
+        #expect(buckets[12].kWh == nil)
+    }
+
+    @Test func aRepeatedHourIsTwoBars() {
+        let day = period(.day, .warsaw(2027, 10, 31))
+        var history = UsageHistory()
+        history.merge(hours: hours(from: day.interval.start.addingTimeInterval(-3600), 27, kWh: 0.1))
+        let buckets = history.energyBuckets(for: day)
+        #expect(buckets.count == 25)
+        #expect(buckets.allSatisfy { $0.kWh == 0.1 })
+        #expect(abs(history.energyUsed(in: day.interval)! - 2.5) < 1e-9)
+    }
+
+    @Test func monthAndYearTotalsFollowTheHomesMonths() {
+        var history = UsageHistory()
+        // Every hour of 2027, plus the hours on both sides, which belong to other years.
+        let start = Date.warsaw(2027, 1, 1).addingTimeInterval(-3600)
+        history.merge(hours: hours(from: start, 8762, kWh: 0.1))
+        #expect(abs(history.energyUsed(in: period(.year, .warsaw(2027, 6, 1)).interval)! - 876) < 1e-6)
+        #expect(abs(history.energyUsed(in: period(.month, .warsaw(2027, 3, 1)).interval)! - 74.3) < 1e-6) // 31 days, an hour short
+
+        let bars = history.energyBuckets(for: period(.year, .warsaw(2027, 6, 1)))
+        #expect(bars.count == 12)
+        #expect(abs(bars[9].kWh! - 74.5) < 1e-6) // October has an hour more.
+        #expect(abs(bars.compactMap(\.kWh).reduce(0, +) - 876) < 1e-6)
+    }
+
+    @Test func nothingRecordedIsNotZero() {
+        var history = UsageHistory()
+        let day = period(.day, .warsaw(2027, 1, 5))
+        #expect(history.isEmpty)
+        #expect(history.energyUsed(in: day.interval) == nil)
+        history.merge(hours: hours(from: day.interval.start, 1, kWh: 0))
+        #expect(history.energyUsed(in: day.interval) == 0)
+        #expect(history.firstDate == day.interval.start)
+    }
+
+    // MARK: Summaries
+
+    @Test func summarizesTheTimeThePCWasOn() {
+        let noon = Date.warsaw(2027, 1, 5, 12)
+        var history = UsageHistory()
+        // An hour at 100 W, half an hour on standby, half an hour at 200 W.
+        add(power(from: noon, 12, watts: 100, peak: 140) + power(from: noon.addingTimeInterval(3600), 6, watts: 14.9)
+            + power(from: noon.addingTimeInterval(5400), 6, watts: 200, peak: 260), to: &history)
+        let stats = history.stats(for: period(.day, noon))
+        #expect(stats.onTime == 5400)
+        #expect(abs(stats.averageWattsWhileOn! - 400.0 / 3) < 1e-9)
+        #expect(stats.peakWatts == 260)
+        #expect(history.days[0].covered == 7200)
+        #expect(stats.totalKWh == nil)
+    }
+
+    @Test func gapsAreNeitherOnNorOff() {
+        let noon = Date.warsaw(2027, 1, 5, 12)
+        var history = UsageHistory()
+        add(power(from: noon, 2, watts: 100) + power(from: noon.addingTimeInterval(7200), 1, watts: 50), to: &history)
+        let stats = history.stats(for: period(.day, noon))
+        #expect(stats.onTime == 900)
+        #expect(abs(stats.averageWattsWhileOn! - 250.0 / 3) < 1e-9)
+        #expect(history.days[0].covered == 900)
+    }
+
+    @Test func aPlugThatWasNeverOnHasATimeButNoAverage() {
+        let noon = Date.warsaw(2027, 1, 5, 12)
+        var history = UsageHistory()
+        add(power(from: noon, 12, watts: 0), to: &history)
+        let stats = history.stats(for: period(.day, noon))
+        #expect(stats.onTime == 0)
+        #expect(stats.averageWattsWhileOn == nil)
+        #expect(stats.peakWatts == 0)
+    }
+
+    @Test func periodsWithoutSummariesHaveNoFigures() {
+        var history = UsageHistory()
+        history.merge(hours: hours(from: .warsaw(2027, 1, 5), 24, kWh: 0.1))
+        let stats = history.stats(for: period(.month, .warsaw(2027, 1, 5)))
+        #expect(stats.totalKWh != nil)
         #expect(stats.averageWattsWhileOn == nil)
         #expect(stats.peakWatts == nil)
-        #expect(stats.totalKWh == 0)
+        #expect(stats.onTime == nil)
+        #expect(!stats.isPartial)
     }
 
-    @Test func averageWhileOnSkipsTimeThePCWasOff() {
-        // 100 W for an hour, off (0 W) for an hour, 200 W for an hour.
-        let history = UsageHistory(power: [
-            PowerSample(date: at(0), watts: 100),
-            PowerSample(date: at(1), watts: 0),
-            PowerSample(date: at(2), watts: 200),
-        ])
-        let stats = history.stats(in: DateInterval(start: midnight, end: at(24)), now: at(3))
-        #expect(stats.averageWattsWhileOn == 150)
-        #expect(stats.runningTime == 7200)
+    @Test func longerPeriodsWeighDaysByTimeOnAndSayWhenSomeAreMissing() {
+        let monday = Date.warsaw(2027, 1, 4), tuesday = Date.warsaw(2027, 1, 5)
+        var history = UsageHistory()
+        history.merge(hours: hours(from: monday, 48, kWh: 0.1))
+        add(power(from: monday, 288, watts: 100), to: &history)
+        let week = period(.week, monday)
+        #expect(history.stats(for: week).isPartial)
+
+        add(power(from: tuesday, 144, watts: 0) + power(from: .warsaw(2027, 1, 5, 12), 144, watts: 250, peak: 300), to: &history)
+        let stats = history.stats(for: week)
+        #expect(!stats.isPartial)
+        #expect(stats.onTime == 129_600.0)
+        #expect(abs(stats.averageWattsWhileOn! - 150) < 1e-9)
+        #expect(stats.peakWatts == 300)
+        #expect(history.stats(for: period(.year, monday)).onTime == 129_600.0)
+        #expect(history.stats(for: period(.month, .warsaw(2026, 12, 31))).onTime == nil)
     }
 
-    @Test func averageWhileOnIsNilWhenThePCWasNeverOn() {
-        let history = UsageHistory(power: [PowerSample(date: at(0), watts: 3)])
-        let stats = history.stats(in: DateInterval(start: midnight, end: at(24)), now: at(3))
-        #expect(stats.averageWattsWhileOn == nil)
-        #expect(stats.peakWatts == 3)
+    @Test func lateEveningBelongsToTheHomesDay() {
+        // 00:30 in Warsaw is still the day before in UTC.
+        var history = UsageHistory()
+        add(power(from: .warsaw(2027, 1, 4, 23, 30), 12, watts: 100), to: &history)
+        #expect(history.days.map(\.start) == [.warsaw(2027, 1, 4), .warsaw(2027, 1, 5)])
+        #expect(history.days.map(\.onTime) == [1800, 1800])
     }
 
-    @Test func powerSeriesHoldsTheLastReportThroughAQuietGap() {
-        // The plug reports only on change: 0 W at 1:02 holds until 100 W at 3:00.
-        let history = UsageHistory(power: [
-            PowerSample(date: at(1), watts: 100),
-            PowerSample(date: at(1, 2), watts: 0),
-            PowerSample(date: at(3), watts: 100),
-        ])
-        let series = history.powerSeries(in: DateInterval(start: midnight, end: at(24)), step: 3600, now: at(4))
-        #expect(series.map(\.date) == [at(1), at(2), at(3)])
-        #expect(abs(series[0].watts - 100.0 * 120 / 3600) < 0.001)
-        #expect(series[1].watts == 0)
-        #expect(series[2].watts == 100)
+    @Test func droppedSamplesDontShrinkASummary() {
+        let day = Date.warsaw(2027, 1, 5)
+        var history = UsageHistory()
+        history.merge(power: power(from: day, 288, watts: 100), from: day, checkedTo: .warsaw(2027, 1, 6),
+                      keepingFrom: .warsaw(2027, 1, 6), calendar: calendar)
+        #expect(history.power.isEmpty)
+        #expect(history.power(on: period(.day, day).interval) == nil)
+        add(power(from: .warsaw(2027, 1, 5, 23), 12, watts: 500), to: &history)
+        #expect(history.days[0].covered == 86_400)
     }
 
-    @Test func powerSeriesCarriesInTheReportBeforeTheIntervalAndStopsAtNow() {
-        let history = UsageHistory(power: [
-            PowerSample(date: midnight.addingTimeInterval(-3600), watts: 50),
-            PowerSample(date: at(1, 30), watts: 150),
-        ])
-        let series = history.powerSeries(in: DateInterval(start: midnight, end: at(24)), step: 3600, now: at(2, 30))
-        #expect(series.map(\.date) == [at(0), at(1), at(2)])
-        #expect(series[0].watts == 50)
-        #expect(series[1].watts == 100)
-        #expect(series[2].watts == 150)
+    @Test func movingHomeKeepsSummariesAndStartsPowerOver() {
+        var history = UsageHistory()
+        history.use(calendar)
+        add(power(from: .warsaw(2027, 1, 5), 288, watts: 100), to: &history)
+        history.use(calendar)
+        #expect(history.powerCheckedTo != nil)
+
+        var london = calendar
+        london.timeZone = TimeZone(identifier: "Europe/London")!
+        history.use(london)
+        #expect(history.days.map(\.start) == [london.startOfDay(for: .warsaw(2027, 1, 5, 12))])
+        #expect(history.power.isEmpty)
+        #expect(history.powerCheckedTo == nil)
     }
 
-    @Test func powerSeriesIsEmptyWithoutReports() {
-        #expect(UsageHistory().powerSeries(in: DateInterval(start: midnight, end: at(24)), now: at(5)).isEmpty)
+    // MARK: Power curve
+
+    @Test func theCurveBreaksAtGaps() {
+        let noon = Date.warsaw(2027, 1, 5, 12)
+        let samples = power(from: noon, 2, watts: 100) + power(from: noon.addingTimeInterval(3600), 1, watts: 50)
+        let stretches = samples.stretches
+        #expect(stretches.count == 2)
+        #expect(stretches[0].points.map { $0.date.timeIntervalSince(noon) } == [0, 150, 450, 600])
+        #expect(stretches[1].points.map { $0.date.timeIntervalSince(noon) } == [3600, 3750, 3900])
+        #expect(stretches[1].points.allSatisfy { $0.watts == 50 })
+        #expect([PowerSample]().stretches.isEmpty)
     }
 
-    @Test func nearestSampleIsNilWhenEmpty() {
-        #expect([PowerSample]().nearest(to: at(1)) == nil)
-    }
-
-    @Test func nearestSampleClampsToEnds() {
-        let samples = [PowerSample(date: at(1), watts: 10), PowerSample(date: at(2), watts: 20), PowerSample(date: at(3), watts: 30)]
-        #expect(samples.nearest(to: at(0)) == samples[0])
-        #expect(samples.nearest(to: at(9)) == samples[2])
-        #expect(samples.nearest(to: at(2)) == samples[1])
-    }
-
-    @Test func nearestSamplePicksTheCloserNeighbour() {
-        let samples = [PowerSample(date: at(1), watts: 10), PowerSample(date: at(2), watts: 20)]
-        #expect(samples.nearest(to: at(1, 20)) == samples[0])
-        #expect(samples.nearest(to: at(1, 40)) == samples[1])
+    @Test func scrubbingFindsTheSampleUnderTheFinger() {
+        let noon = Date.warsaw(2027, 1, 5, 12)
+        let samples = power(from: noon, 2, watts: 100) + power(from: noon.addingTimeInterval(3600), 1, watts: 50)
+        #expect(samples.sample(at: noon) == samples[0])
+        #expect(samples.sample(at: noon.addingTimeInterval(299)) == samples[0])
+        #expect(samples.sample(at: noon.addingTimeInterval(300)) == samples[1])
+        #expect(samples.sample(at: noon.addingTimeInterval(1800)) == nil)
+        #expect(samples.sample(at: noon.addingTimeInterval(-60)) == samples[0])
+        #expect(samples.sample(at: noon.addingTimeInterval(9999)) == samples[2])
+        #expect([PowerSample]().sample(at: noon) == nil)
     }
 }

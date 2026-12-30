@@ -56,7 +56,7 @@ struct PlugDetailView: View {
                 VStack(spacing: 10) {
                     if metering, let usage {
                         NavigationLink {
-                            UsageView(usage: usage)
+                            UsageView(device: device)
                         } label: {
                             row(title: "Usage", detail: usageText(usage), systemImage: "chart.bar.fill")
                         }
@@ -144,7 +144,7 @@ struct PlugDetailView: View {
             if let edited { model.device = edited }
         }
         .task { await model.loadSchedules() }
-        .task { await usage?.refreshIfNeeded() }
+        .livePolling(every: LivePoll.usage, id: usage.map(ObjectIdentifier.init)) { await usage?.refreshIfNeeded() }
         .task(id: app.helper(for: device)) { await checkHelper() }
         .onChange(of: shutdownStep) { _, step in
             // Show the plug's new state as soon as the flow ends.

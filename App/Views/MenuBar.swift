@@ -60,8 +60,12 @@ struct MenuBarView: View {
             await pollLoop(every: MenuBarRefresh.open) { await model.refreshReadings() }
         }
         .task(id: model.devices.map(\.id)) {
-            for device in model.devices where device.capabilities.contains(.metering) {
-                await model.usage(for: device)?.refreshIfNeeded()
+            await pollLoop(every: LivePoll.usage) {
+                var lastError: Error?
+                for device in model.devices where device.capabilities.contains(.metering) {
+                    if let error = await model.usage(for: device)?.refreshIfNeeded() { lastError = error }
+                }
+                return lastError
             }
         }
     }

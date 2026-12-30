@@ -33,7 +33,7 @@ final class AppModel {
             connection = nil
             client = nil
             connectionSource = .none
-            usageModels = [:]
+            dropUsageModels()
             readings = [:]
         }
     }
@@ -53,7 +53,7 @@ final class AppModel {
         connection = config
         connectionSource = source
         self.client = client
-        usageModels = [:]
+        dropUsageModels()
         Task { await syncWithHomeAssistant() }
     }
 
@@ -65,8 +65,11 @@ final class AppModel {
     func syncWithHomeAssistant() async {
         guard let client else { return }
         if let info = try? await client.serverInfo(), let zone = TimeZone(identifier: info.timeZone) {
-            homeTimeZone = zone
             UserDefaults.standard.set(zone.identifier, forKey: Self.timeZoneKey)
+            if zone != homeTimeZone {
+                homeTimeZone = zone
+                dropUsageModels()
+            }
         }
         guard let plugs = try? await client.plugs() else { return }
         var updated = devices
@@ -76,7 +79,7 @@ final class AppModel {
         }
         guard updated != devices else { return }
         devices = updated
-        usageModels = [:]
+        dropUsageModels()
         saveDevices()
     }
 
@@ -86,11 +89,19 @@ final class AppModel {
 
     /// One shared history per device, so the plug screen and the chart see the same data.
     func usage(for device: SmartDevice) -> UsageModel? {
+        // Read all of these first, so that screens notice when the model is replaced. The caller's
+        // device may be older than ours and name sensors that are gone.
+        let device = self.device(device.id) ?? device, zone = homeTimeZone
         guard let client else { return nil }
         if let existing = usageModels[device.id] { return existing }
-        let model = UsageModel(device: device, client: client, timeZone: homeTimeZone)
+        let model = UsageModel(device: device, client: client, timeZone: zone)
         usageModels[device.id] = model
         return model
+    }
+
+    private func dropUsageModels() {
+        usageModels.values.forEach { $0.stop() }
+        usageModels = [:]
     }
 
     // MARK: Live readings (home screen)
@@ -162,6 +173,7 @@ final class AppModel {
     func add(_ plug: DiscoveredPlug, name: String, powersPC: Bool) {
         devices.removeAll { $0.id == plug.id }
         devices.append(SmartDevice(plug: plug, name: name, powersPC: powersPC))
+        dropUsageModels() // It may have been here before, with other sensors.
         saveDevices()
     }
 
