@@ -1,17 +1,33 @@
 import OhmKit
 import SwiftUI
 
-/// Pick a plug Home Assistant knows to show on the home screen.
+/// Set up a new plug, or pick one Home Assistant already knows, to show on the home screen.
 struct AddDeviceView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
     @State private var available: [DiscoveredPlug]?
     @State private var error: String?
+    /// Plugs that have a saved password but aren't in Ohm, e.g. because their setup didn't finish.
+    @State private var savedPasswords: [String] = []
 
     var body: some View {
         NavigationStack {
             List {
+                if let client = model.client {
+                    NavigationLink {
+                        PlugSetupView(client: client) { dismiss() }
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading) {
+                                Text("Set Up a New Plug").font(.headline)
+                                Text("Connects a new Shelly plug over Bluetooth").font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "powerplug.fill")
+                        }
+                    }
+                }
                 if let available {
                     if available.isEmpty {
                         ContentUnavailableView(
@@ -42,6 +58,13 @@ struct AddDeviceView: View {
                     ProgressView("Looking for plugs in Home Assistant…")
                         .frame(maxWidth: .infinity)
                 }
+                if !savedPasswords.isEmpty {
+                    Section("Saved plug passwords") {
+                        ForEach(savedPasswords, id: \.self) { mac in
+                            NavigationLink("Plug \(mac.uppercased())") { PlugPasswordView(mac: mac) }
+                        }
+                    }
+                }
             }
             .navigationTitle("Add Device")
             .toolbar {
@@ -60,6 +83,7 @@ struct AddDeviceView: View {
 
     private func load() async {
         error = nil
+        savedPasswords = PlugPasswordStore.savedMACs().filter { model.device($0) == nil }
         do {
             available = try await model.availablePlugs()
         } catch is CancellationError {
@@ -75,6 +99,8 @@ struct PlugForm: View {
     let action: String
     @State var name: String
     @State var powersPC = true
+    /// Set to offer this plug's saved password.
+    var passwordMAC: String?
     let onSave: (String, Bool) -> Void
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -88,6 +114,11 @@ struct PlugForm: View {
                 Toggle("This plug powers a PC", isOn: $powersPC)
             } footer: {
                 Text("Ohm warns before cutting power to a running PC, and can shut Windows down first with the PC helper.")
+            }
+            if let passwordMAC {
+                Section {
+                    NavigationLink("Plug Password") { PlugPasswordView(mac: passwordMAC) }
+                }
             }
         }
         .formStyle(.grouped)
@@ -105,16 +136,21 @@ struct EditPlugSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let device: SmartDevice
+    @State private var hasPassword = false
 
     var body: some View {
         NavigationStack {
-            PlugForm(title: "Edit Plug", action: "Save", name: device.name, powersPC: device.powersPC) { name, powersPC in
+            PlugForm(
+                title: "Edit Plug", action: "Save", name: device.name, powersPC: device.powersPC,
+                passwordMAC: hasPassword ? device.id : nil
+            ) { name, powersPC in
                 model.edit(device, name: name, powersPC: powersPC)
                 dismiss()
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
+            .onAppear { hasPassword = PlugPasswordStore.savedMACs().contains(device.id) }
         }
     }
 }
