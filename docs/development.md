@@ -57,7 +57,7 @@ scripts/deploy-iphone.sh --no-launch   # install without launching
 How the script works:
 - **iPhone:** it picks the paired iPhone, preferring one that's connected. If more than one is paired, set `OHM_DEVICE` to the iPhone's name or UDID.
 - **Signing:** it signs with the paid team you're signed in to in Xcode. Set `OHM_TEAM` to choose another team. It passes the team to `xcodebuild` on the command line, because `project.yml` has no team and `xcodegen generate` drops whatever you picked in Xcode.
-- **Project and build files:** it generates `Ohm.xcodeproj` if it's missing, and keeps its build output in the git-ignored `.build/DerivedData`.
+- **Project and build files:** it generates `Ohm.xcodeproj` if it's missing, and keeps its build output in `~/Library/Caches/Ohm-build`, because iCloud can damage it inside a synced project folder.
 
 With a paid developer account the installed app keeps working for a year. To install away from home, use TestFlight instead: Product → Archive → Distribute App → TestFlight Internal Only. An archive is a Release build, so connect to Home Assistant in the app once.
 

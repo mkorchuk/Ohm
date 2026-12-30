@@ -26,7 +26,8 @@ for arg in "$@"; do
   esac
 done
 
-DERIVED_DATA=.build/DerivedData
+# Not in the project folder: iCloud syncs the Desktop and can damage the build database.
+DERIVED_DATA="$HOME/Library/Caches/Ohm-build"
 APP="$DERIVED_DATA/Build/Products/$CONFIGURATION-iphoneos/Ohm.app"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
