@@ -51,9 +51,8 @@ private struct FindPlugPage: View {
     var body: some View {
         Form {
             Section {
-                Text("Plug the new plug into a wall socket near you, with nothing connected to it.")
-                Label("Don't use a plug that a running PC depends on. Setup or a reset may switch it off.", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                Text("Put the new plug in a socket near you, with nothing connected to it.")
+                CautionNote("Don't use the plug your PC runs on. It may switch off.")
             }
 
             Section {
@@ -67,13 +66,16 @@ private struct FindPlugPage: View {
                 case .unsupported:
                     Label(Self.unsupportedText, systemImage: "antenna.radiowaves.left.and.right.slash")
                 }
-                if let error = model.error {
-                    Text(error).foregroundStyle(.orange)
-                }
+                if let problem = model.error { ProblemNotice(problem: problem) }
             } header: {
                 Text("New plugs nearby")
-            } footer: {
-                Text("A new plug can be set up for 15 minutes after it gets power. If yours isn't listed, unplug it and plug it back in. If it was set up before, factory reset it: unplug it, plug it back in, and within 60 seconds hold its button for a little over 10 seconds.")
+            }
+
+            Section {
+                DisclosureGroup("Plug not listed?") {
+                    Text("Unplug it and plug it back in. A new plug can be set up for 15 minutes after it gets power.")
+                    Text("If it was set up before, reset it: unplug it, plug it back in, and within 60 seconds hold its button for a little over 10 seconds.")
+                }
             }
         }
         .formStyle(.grouped)
@@ -136,9 +138,9 @@ private struct PlugRow: View {
     private var detail: String {
         switch plug.advertisement.readiness {
         case .ready: isChecking ? "Checking…" : "Address ends in \(plug.shortAddress)"
-        case .locked: "Setup time ran out. Unplug it and plug it back in."
-        case .hasPassword: "Already has a password. Factory reset it first."
-        case .alreadySetUp: "Already set up. Factory reset it first."
+        case .locked: "Unplug it and plug it back in"
+        case .hasPassword: "Reset it first"
+        case .alreadySetUp: "Already set up. Reset it first."
         }
     }
 }
@@ -172,7 +174,7 @@ private struct WiFiPage: View {
     var body: some View {
         Form {
             if let error = model.error {
-                Section { Text(error).foregroundStyle(.orange) }
+                Section { ProblemNotice(problem: error) }
             }
 
             Section {
@@ -183,7 +185,7 @@ private struct WiFiPage: View {
                         Text("The plug is looking for networks…").foregroundStyle(.secondary)
                     }
                 } else {
-                    if let error = model.wifiScanError { Text(error).foregroundStyle(.orange) }
+                    if let problem = model.wifiScanError { ProblemNotice(problem: problem) }
                     Button("Search Again") { Task { await model.scanWiFi() } }
                 }
                 Button {
@@ -200,7 +202,7 @@ private struct WiFiPage: View {
             } header: {
                 Text("Networks the plug can see")
             } footer: {
-                Text("Plugs only use 2.4 GHz Wi-Fi. Choose the network your Home Assistant is on.")
+                Text("Use your home's Wi-Fi. Plugs only work with 2.4 GHz networks.")
             }
 
             if isOther || selected?.isOpen == false {
@@ -295,14 +297,14 @@ private struct PlugDetailsPage: View {
                     .textInputAutocapitalization(.never)
                     #endif
                 if !PlugPassword.isAcceptable(model.plugPassword) {
-                    Text("Use 8 to 64 letters, digits and symbols, without spaces or accents.").foregroundStyle(.orange)
+                    CautionNote("Use 8 to 64 letters, digits and symbols, without spaces or accents.")
                 }
                 Button("Copy Password") { SecretPasteboard.copy(model.plugPassword) }
                 Button("Suggest Another") { model.plugPassword = PlugPassword.suggested() }
             } header: {
                 Text("Plug password")
             } footer: {
-                Text("Keeps others on your network from switching the plug. Ohm saves it in your Keychain and gives it to Home Assistant, so you rarely need it yourself.")
+                Text("Keeps others from switching the plug. Ohm remembers it for you.")
             }
         }
         .formStyle(.grouped)
@@ -338,13 +340,13 @@ private struct ProgressPage: View {
 
             if let error = model.error {
                 Section {
-                    Text(error).foregroundStyle(.orange)
+                    ProblemNotice(problem: error)
                     if model.failedOnWiFi { Button("Change Wi-Fi") { model.backToWiFi() } }
                     Button("Try Again") { model.run() }
                     Button("Start Over") { model.startOver() }
                 } footer: {
                     if let step = model.step, step >= .homeAssistant {
-                        Text("The plug is on Wi-Fi and has its password. If this keeps failing, you can add it in Home Assistant yourself: the password is under Add Device, Saved plug passwords.")
+                        Text("If this keeps failing, add the plug in Home Assistant yourself. Its password is under Add Device, Saved plug passwords.")
                     }
                 }
             }
@@ -363,8 +365,8 @@ private struct ProgressPage: View {
         case .settings: "Prepare the plug"
         case .wifi: "Join “\(model.ssid)”"
         case .password: "Set the password"
-        case .homeAssistant: "Add to Home Assistant"
-        case .setupAccess: "Turn off its Bluetooth control and own Wi-Fi"
+        case .homeAssistant: "Add it to your home"
+        case .setupAccess: "Finish up"
         }
     }
 
@@ -377,7 +379,7 @@ private struct ProgressPage: View {
         } else if model.isBusy {
             ProgressView().controlSize(.small)
         } else {
-            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange).accessibilityLabel("Failed")
+            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(palette.warning).accessibilityLabel("Failed")
         }
     }
 }

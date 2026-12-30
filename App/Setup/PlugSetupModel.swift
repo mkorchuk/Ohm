@@ -16,11 +16,11 @@ final class PlugSetupModel {
     /// The plug being checked or set up.
     private(set) var chosen: PlugScanner.FoundPlug?
     private(set) var isBusy = false
-    private(set) var error: String?
+    private(set) var error: Problem?
 
     private(set) var networks: [WiFiNetwork] = []
     private(set) var isScanningWiFi = false
-    private(set) var wifiScanError: String?
+    private(set) var wifiScanError: Problem?
 
     var ssid = ""
     var wifiPassword = ""
@@ -80,7 +80,7 @@ final class PlugSetupModel {
             networks = try await setup.networks()
         } catch is CancellationError {
         } catch {
-            wifiScanError = error.localizedDescription
+            wifiScanError = Problem(error)
         }
     }
 
@@ -161,6 +161,6 @@ final class PlugSetupModel {
     }
 
     private func report(_ error: Error) {
-        self.error = error is CancellationError || Task.isCancelled ? "Stopped." : error.localizedDescription
+        self.error = error is CancellationError || Task.isCancelled ? Problem("Stopped") : Problem(error)
     }
 }

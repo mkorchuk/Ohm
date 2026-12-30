@@ -28,9 +28,9 @@ The first version used a Tuya plug through Tuya's cloud. Since 2026-12-30 Ohm us
   - An unreachable plug returns an error. Home Assistant's normal `switch.turn_off` action would be ignored without one.
 - **Finding plugs:** the REST API has no device list, so `POST /api/template` returns the Shelly plugs and their sensors.
 - **History:** `recorder.get_statistics`. Home Assistant records; Ohm draws.
-- **Connection** (address and access token) is entered once, on the "Connect Home Assistant" screen. "Connect" tests it before saving, so a wrong token never reaches the Keychain. It's stored with iCloud sync, so the iPhone and the Mac share it.
+- **Connection** (address and access token) is entered once, on a Mac. "Connect" tests it before saving, so a wrong token never reaches the Keychain. It's stored with iCloud sync, so the iPhone and the Mac share it. The iPhone waits for it on the "Connect Your Home" screen and keeps the fields behind "Enter manually". The list of plugs isn't synced: each device has its own.
   - The token needs an administrator, because these actions do. It can control all of Home Assistant, so it should belong to a separate "Ohm" user.
-  - Settings shows only the status. Tapping it asks for Face ID, Touch ID or the device passcode (every time), then opens the connection page: address, masked token, Test, Replace and Forget. A device with no passcode at all (like a fresh simulator) is let through.
+  - Settings shows only the status. Tapping it asks for Face ID, Touch ID or the device passcode (every time), then opens the connection page: a fresh check, the address and masked token under "Connection info", and Disconnect. A device with no passcode at all (like a fresh simulator) is let through.
 - **Live state** comes from polling: every 3 s on a plug's screen, every 10 s on the home screen. Polling stops in the background and backs off after errors. A plug that couldn't be read shows no old values.
 - **If the mini PC is down,** Ohm can't control the plug. Its button and its schedules still work.
 
@@ -42,12 +42,12 @@ The first version used a Tuya plug through Tuya's cloud. Since 2026-12-30 Ohm us
   - `SmartDevice`: a model with capabilities (`switchable`, `metering`, `countdown`). New device types become additions, not rewrites.
   - `SafeShutdown`, `PlugSchedule`, `UsageHistory` and `PlugSetup`.
 - **"Add device":** pick a plug Home Assistant already knows, or set up a new one over Bluetooth.
-- **"This plug powers a PC":** set per plug. Only those plugs show PC states, warn before cutting power and offer the safe shutdown.
+- **"Powers a PC":** set per plug. Only those plugs show PC states, warn before cutting power and offer the safe shutdown.
 - **Screens:**
   - A home grid of device cards.
   - Plug detail: an animated power control, live watts, today's kWh and a history chart (Swift Charts).
   - Schedules and timers.
-  - Settings.
+  - Settings: the home's connection, a page per device (name, "Powers a PC", the PC link, the plug's password, Remove) and the appearance.
 - **Mac:** the same app, plus a menu-bar item for one-click on/off.
 - **PC awareness:** the watt reading tells you whether the PC is actually running or only powered (e.g. under ~5 W means off), not just whether the plug is on.
 
@@ -67,8 +67,20 @@ The first version used a Tuya plug through Tuya's cloud. Since 2026-12-30 Ohm us
   - Settings → Appearance offers System, Light or Dark.
   - The switch is a **circular reveal**: the old theme is frozen in a snapshot, and a circle of the new theme grows from the tapped button (from the screen's top corner when changed in Settings) until it fills the window. It takes 0.75 s.
   - With Reduce Motion on, it crossfades instead.
+- **Settings** uses the same cards as the plug screen (`CardPage`). Appearance is chosen from three small pictures of the home screen.
 - **Font:** the system font stands in for the mockup's Space Grotesk for now.
 - **Haptics:** on power toggles.
+
+### Warnings and wording
+
+Ohm is written for anyone at home, not for the person who set it up.
+
+- **One sentence, one action.** A warning says what's wrong in plain words ("Can't reach your home") and offers "Try Again" where that helps. The cause (Home Assistant, Tailscale, tokens, error codes) shows only after tapping **Details**.
+- **Words:** "your home" and "your PC". Home Assistant, Tailscale and tokens are named only in setup and in Details.
+- **Always in view:** that the plug was left on after a failed shutdown, and that a running PC would lose power. These are never behind Details.
+- **Before cutting a running PC's power,** every screen asks with the same words: "Your PC is still on". It's an alert, because iOS leaves "Cancel" out of a confirmation dialog.
+- **Color:** amber on a soft tile (`warning`, `warningSoft`), with the text in the normal color. Only one-line cautions are amber themselves.
+- **Fields that come from a computer** are hidden on iPhone: the PC link comes from the PC's QR code, and the home's connection from the Mac through iCloud. Both keep "Enter manually".
 
 ### App icon
 
@@ -98,7 +110,7 @@ Setup: [setup/02-pc-helper-and-tailscale.md](setup/02-pc-helper-and-tailscale.md
   5. Re-read the plug, and switch it off only if that fresh reading still shows standby.
   6. If any step fails, times out or is cancelled, the plug is **never** cut. It's offered next to "Cut Power Anyway" wherever a running PC's plug can be switched off: the plug screen, the home screen and the Mac menu bar.
 - **Switching off without the helper:** Ohm reads the plug right before, whatever the screen shows. If the PC may be running, or the wattage is unknown, it asks first. If the plug can't be read, nothing is switched. Turning on a schedule that switches a PC's plug off asks too.
-- **Turn PC on:** the app switches the plug on. For the PC to start on its own, its BIOS must have **Restore on AC power loss = Power On**. The PC Helper screen explains this, and the app shows it once after the first "on" with a helper linked.
+- **Turn PC on:** the app switches the plug on. For the PC to start on its own, its BIOS must have **Restore on AC power loss = Power On**. The "Your PC" screen explains this, and the app shows it once after the first "on" with a helper linked.
 - **Pairing:** the tray shows a QR code for `ohm://pair-helper?url=…&token=…`. Ohm opens it and asks which plug powers the PC. Links are stored per plug in the synced Keychain.
 
 ## Setting up a new plug

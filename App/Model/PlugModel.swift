@@ -18,14 +18,14 @@ final class PlugModel {
 
     private(set) var reading: PlugReading?
     private(set) var isOnline = true
-    private(set) var lastError: String?
+    private(set) var lastError: Problem?
     private(set) var isSending = false
     private(set) var lastUpdated: Date?
 
     enum SchedulesState: Equatable {
         case loading
         case loaded
-        case failed(String)
+        case failed(Problem)
     }
 
     private(set) var schedules: [PlugSchedule] = []
@@ -33,7 +33,7 @@ final class PlugModel {
     private(set) var otherScheduleCount = 0
     private(set) var schedulesState: SchedulesState = .loading
     /// Why the last reload failed, while an older list is still shown.
-    private(set) var schedulesError: String?
+    private(set) var schedulesError: Problem?
     /// IDs of the schedules being turned on or off right now.
     private(set) var busySchedules: Set<Int> = []
     /// The zone schedule times are in; nil until the plug reports one.
@@ -92,7 +92,7 @@ final class PlugModel {
             reading = nil
             if let countdown, countdown.ends <= Date() { self.countdown = nil }
             isOnline = (error as? HomeAssistantError)?.isAboutThePlug != true
-            lastError = error.localizedDescription
+            lastError = Problem(error)
             return error
         }
     }
@@ -130,7 +130,7 @@ final class PlugModel {
             await refresh()
         } catch {
             commands += 1
-            lastError = error.localizedDescription
+            lastError = Problem(error)
             keepErrorUntil = Date().addingTimeInterval(15)
         }
     }
@@ -175,24 +175,24 @@ final class PlugModel {
         } catch {
             // A list that's already on screen is more useful than only an error.
             if schedulesState == .loaded {
-                schedulesError = error.localizedDescription
+                schedulesError = Problem(error)
             } else {
-                schedulesState = .failed(error.localizedDescription)
+                schedulesState = .failed(Problem(error))
             }
         }
     }
 
     /// Adds a schedule, or changes `original`: the one the editor opened with, not the list's
     /// current one, which may have become something the user never saw.
-    /// Returns an error message, or nil on success.
-    func save(_ schedule: PlugSchedule, replacing original: PlugSchedule?) async -> String? {
+    /// Returns what went wrong, or nil on success.
+    func save(_ schedule: PlugSchedule, replacing original: PlugSchedule?) async -> Problem? {
         await changeSchedules {
             self.show(try await self.scheduleStore.save(schedule, replacing: original))
         }
     }
 
-    /// Returns an error message, or nil on success.
-    func setEnabled(_ isEnabled: Bool, for schedule: PlugSchedule) async -> String? {
+    /// Returns what went wrong, or nil on success.
+    func setEnabled(_ isEnabled: Bool, for schedule: PlugSchedule) async -> Problem? {
         guard let id = schedule.jobID, !busySchedules.contains(id) else { return nil }
         busySchedules.insert(id)
         defer { busySchedules.remove(id) }
@@ -210,8 +210,8 @@ final class PlugModel {
     }
 
     /// - Parameter schedule: as the user saw it.
-    /// - Returns: an error message, or nil on success.
-    func delete(_ schedule: PlugSchedule) async -> String? {
+    /// - Returns: what went wrong, or nil on success.
+    func delete(_ schedule: PlugSchedule) async -> Problem? {
         await changeSchedules {
             try await self.scheduleStore.delete(schedule)
             self.schedules.removeAll { $0.jobID == schedule.jobID }
@@ -224,7 +224,7 @@ final class PlugModel {
         schedules.sort(by: PlugSchedule.isEarlier)
     }
 
-    private func changeSchedules(_ change: () async throws -> Void) async -> String? {
+    private func changeSchedules(_ change: () async throws -> Void) async -> Problem? {
         scheduleChanges += 1
         do {
             try await change()
@@ -234,7 +234,7 @@ final class PlugModel {
             scheduleChanges += 1
             // The plug may have done it even though the answer got lost, or the list was out of date.
             Task { await loadSchedules() }
-            return error.localizedDescription
+            return Problem(error)
         }
     }
 }

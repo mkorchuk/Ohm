@@ -13,6 +13,8 @@ enum LivePoll {
     static let home: Duration = .seconds(10)
     /// Energy history, on any screen that shows it.
     static let usage: Duration = .seconds(60)
+    /// The connection another device may save to iCloud Keychain, while this one waits for it.
+    static let syncedConnection: Duration = .seconds(5)
     /// A window that's on screen while Ohm isn't the frontmost app (Mac).
     static let notFrontmost: Duration = .seconds(30)
 }

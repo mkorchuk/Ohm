@@ -14,7 +14,7 @@ struct UsageView: View {
         if let usage = app.usage(for: device) {
             UsageContent(usage: usage, powersPC: (app.device(device.id) ?? device).powersPC)
         } else {
-            Text("Connect Home Assistant to see usage.")
+            Text("Connect your home to see usage.")
                 .foregroundStyle(palette.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(palette.background.ignoresSafeArea())
@@ -330,10 +330,8 @@ private struct UsageContent: View {
         if stats.isPartial {
             note("Average, peak and time on cover only part of this period.")
         }
-        if case .failed(let message) = usage.state {
-            Label(message, systemImage: "exclamationmark.triangle.fill")
-                .font(.footnote)
-                .foregroundStyle(.orange)
+        if case .failed(let problem) = usage.state {
+            ProblemCard(problem: problem) { Task { await usage.refresh() } }
         }
         if let first = usage.history.firstDate {
             note("History from \(first.formatted(calendar.dateStyle.day().month(.abbreviated).year())).")
@@ -477,7 +475,7 @@ private struct PowerCard: View {
     private func placeholder(isLoaded: Bool) -> String {
         if day.contains(Date()) { return usage.state == .loading ? "Loading…" : "No data yet" }
         if isLoaded { return "No data" }
-        return usage.powerCurveError(on: day.interval) ?? "Loading…"
+        return usage.powerCurveError(on: day.interval)?.title ?? "Loading…"
     }
 }
 

@@ -64,14 +64,14 @@ Running `install.ps1` again updates the helper and keeps the token. Run it witho
 
 ## 4. Pair Ohm
 
-In Ohm, the plug must have **This plug powers a PC** turned on (plug screen → **Name and type**).
+In Ohm, the plug must have **Powers a PC** turned on (plug screen → **Plug settings**).
 
 - **iPhone:** double-click the Ω tray icon on the PC (or right-click → **Pair iPhone or Mac…**), point the iPhone Camera at the QR code, and open the link in Ohm. Pick the plug that powers the PC, then tap **Link**.
-- **Mac:** in Ohm, open the plug → **PC helper**. Enter the address and token from the tray window, then tap **Link PC Helper**.
+- **Mac:** in Ohm, open the plug → **Your PC**. Enter the address and token from the tray window, then click **Link PC**.
 
 Helper links are stored in the Keychain with iCloud sync, so pairing one device usually covers the other.
 
-**Moving the PC to another plug:** pair again and pick the new plug. A link made before Ohm used Home Assistant is offered on the new plug's **PC helper** screen; use it only if that plug now powers the same PC.
+**Moving the PC to another plug:** pair again and pick the new plug. A link made before Ohm used Home Assistant is offered on the new plug's **Your PC** screen; use it only if that plug now powers the same PC.
 
 ## 5. Test it
 
@@ -84,16 +84,18 @@ Helper links are stored in the Keychain with iCloud sync, so pairing one device 
    - Windows shuts down cleanly.
    - The watts drop below 15 W.
    - Ohm switches the plug off, and Home Assistant shows it off.
-4. **Power on:** switch the plug on in Ohm. The PC boots (step 2), and **PC helper** shows the PC as reachable even before you log in.
+4. **Power on:** switch the plug on in Ohm. The PC boots (step 2), and **Your PC** shows the PC as linked even before you log in.
 
 ## Troubleshooting
 
-- **"Can't reach the PC helper":**
+Tap **Details** on a warning in Ohm to see its technical cause.
+
+- **"Can't reach your PC":**
   - Is Tailscale connected on this device and on the PC?
   - Is the service running? On the PC, run `Get-Service OhmHelper`.
   - Did `tailscale serve` work? On the PC, run `tailscale serve status`.
-- **"Rejected the token":** pair again. To make a new token, uninstall with `-RemoveConfig` and reinstall.
-- **"Windows didn't finish shutting down":** an app with unsaved work is blocking the shutdown. Ohm never forces it, so deal with the PC, then try again.
+- **"Your PC needs to be linked again":** its token was rejected, so pair again. To make a new token, uninstall with `-RemoveConfig` and reinstall.
+- **"Your PC is still on"** after a shutdown: an app with unsaved work is blocking the shutdown. Ohm never forces it, so deal with the PC, then try again.
 - **Uninstall:** run `C:\Program Files\Ohm Helper\uninstall.ps1` as administrator. Add `-RemoveConfig` to delete the token too.
 
 ## Security notes

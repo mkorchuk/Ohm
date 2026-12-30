@@ -40,16 +40,16 @@ struct MenuBarView: View {
     /// Device waiting for "cut power anyway?" confirmation.
     @State private var pendingCut: String?
     @State private var busyDevice: String?
-    @State private var powerError: String?
+    @State private var powerError: Problem?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
             content
-            if let error = powerError ?? model.readingsError {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
+            if let powerError {
+                ProblemCard(problem: powerError)
+            } else if let problem = model.readingsError {
+                ProblemCard(problem: problem) { Task { await model.refreshReadings() } }
             }
             footer
         }
@@ -82,7 +82,7 @@ struct MenuBarView: View {
 
     @ViewBuilder private var content: some View {
         if !model.isConfigured {
-            message("Connect Home Assistant in the Ohm window to see your devices.")
+            message("Connect your home in the Ohm window to see your devices.")
         } else if model.devices.isEmpty {
             message("No devices yet. Add one in the Ohm window.")
         } else {
@@ -154,7 +154,7 @@ struct MenuBarView: View {
             powerError = nil
             if !isDone { withAnimation(.snappy) { pendingCut = device.id } }
         } catch {
-            powerError = error.localizedDescription
+            powerError = Problem(error)
         }
     }
 }
@@ -240,19 +240,17 @@ private struct MenuDeviceRow: View {
                 }
             }
             if case .finished(.failed(let failure)) = step, failure != .cancelled {
-                Text(failure.message)
-                    .font(.system(size: 12))
-                    .foregroundStyle(palette.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                ProblemNotice(problem: Problem(failure))
             }
         }
     }
 
     private var confirmation: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(canShutDown
-                 ? "The PC is still running. Shut Windows down first, or cut its power and risk unsaved work."
-                 : "The PC is still running. Switching off cuts its power, which can lose unsaved work.")
+            Text(CutPowerWarning.title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(palette.text)
+            Text(CutPowerWarning.message(canShutDown: canShutDown))
                 .font(.system(size: 12))
                 .foregroundStyle(palette.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -260,7 +258,7 @@ private struct MenuDeviceRow: View {
                 Button("Cancel", action: onCancelCut)
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Cut Power", role: .destructive, action: onConfirmCut)
+                Button("Cut Power Anyway", role: .destructive, action: onConfirmCut)
                     .foregroundStyle(.red)
                 if canShutDown {
                     Button("Shut Down PC", action: onShutDown)

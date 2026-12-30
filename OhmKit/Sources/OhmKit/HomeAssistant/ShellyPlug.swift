@@ -47,7 +47,7 @@ public struct ShellyPlug: Sendable {
     public func startCountdown(seconds: Int, from expected: Bool? = nil) async throws -> Bool {
         let isOn = try await currentState()
         if let expected, expected != isOn {
-            throw HomeAssistantError.plug("It was just switched \(isOn ? "on" : "off"). Check the timer and start it again.")
+            throw HomeAssistantError.switchedMeanwhile(isOn: isOn)
         }
         try await run("Switch.Set", ["id": 0, "on": .bool(isOn), "toggle_after": .int(seconds)])
         return isOn
@@ -58,7 +58,7 @@ public struct ShellyPlug: Sendable {
         let isOn = try await currentState()
         try await run("Switch.Set", ["id": 0, "on": .bool(isOn)])
         if try await reading().countdownEnds != nil {
-            throw HomeAssistantError.plug("The timer is still running.")
+            throw HomeAssistantError.timerStillRunning
         }
     }
 

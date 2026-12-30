@@ -43,6 +43,13 @@ final class AppModel {
         use(config, source: .keychain)
     }
 
+    /// Picks up what another device saved through iCloud: a connection, or a link to a PC. Only ever
+    /// adopts; a Keychain that can't be read right now looks empty, and mustn't disconnect anything.
+    func syncFromKeychain() {
+        if let stored = HomeAssistantStore.load(), stored != connection { use(stored, source: .keychain) }
+        if let stored = try? PCHelperStore.load(), !stored.isEmpty, stored != helpers { helpers = stored }
+    }
+
     func forgetConnection() {
         HomeAssistantStore.delete()
         loadConnection()
@@ -121,7 +128,7 @@ final class AppModel {
     }
 
     /// Why the last refresh failed, for the home screen and menu bar; nil once it works.
-    private(set) var readingsError: String?
+    private(set) var readingsError: Problem?
 
     /// Reads every device once. Returns the last error, for the caller's backoff.
     @discardableResult
@@ -138,7 +145,7 @@ final class AppModel {
                 if (error as? HomeAssistantError)?.isAboutThePlug != true { lastError = error }
             }
         }
-        readingsError = lastError?.localizedDescription
+        readingsError = lastError.map { Problem($0) }
         return lastError
     }
 
@@ -255,7 +262,7 @@ final class AppModel {
     }
 
     /// Links made before Ohm used Home Assistant. They name a plug that no longer exists here, so the
-    /// user picks the plug they belong to now (`PCHelperView`).
+    /// user picks the plug they belong to now (`PCLinkView`).
     var unassignedHelpers: [PCHelperConfig] {
         helpers.filter { !Self.isPlugID($0.key) }.values.sorted { $0.host < $1.host }
     }

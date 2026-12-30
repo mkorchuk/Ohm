@@ -51,9 +51,9 @@ struct PlugPasswordView: View {
                 } else {
                     Button("Show Password") { Task { await unlock() } }
                 }
-                if isMissing { Text("There's no saved password for this plug.").foregroundStyle(.orange) }
+                if isMissing { CautionNote("There's no saved password for this plug.") }
             } footer: {
-                Text("Plug \(mac.uppercased()). You need this password to open the plug's own web page, or to add the plug to Home Assistant again.")
+                Text("You rarely need this: only for the plug's own web page, or to add the plug to Home Assistant again. Plug \(mac.uppercased())")
             }
         }
         .formStyle(.grouped)

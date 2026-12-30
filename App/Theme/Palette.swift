@@ -12,6 +12,8 @@ struct OhmPalette: Equatable {
     var onAccent: Color
     var success: Color
     var successSoft: Color
+    var warning: Color
+    var warningSoft: Color
     var dashed: Color
 
     static let light = OhmPalette(
@@ -25,6 +27,8 @@ struct OhmPalette: Equatable {
         onAccent: .white,
         success: Color(hex: 0x13683A),
         successSoft: Color(hex: 0xE3F6EA),
+        warning: Color(hex: 0x8F4A00),
+        warningSoft: Color(hex: 0xFFEFD6),
         dashed: Color(hex: 0xC9CED6)
     )
 
@@ -39,6 +43,8 @@ struct OhmPalette: Equatable {
         onAccent: Color(hex: 0x0B0D11),
         success: Color(hex: 0x5FD68F),
         successSoft: Color(hex: 0x16301F),
+        warning: Color(hex: 0xFFB454),
+        warningSoft: Color(hex: 0x33240E),
         dashed: Color(hex: 0x2E333D)
     )
 }

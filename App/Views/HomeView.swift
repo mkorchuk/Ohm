@@ -7,6 +7,7 @@ struct HomeView: View {
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var showingAdd = false
     @State private var showingSettings = false
@@ -15,7 +16,7 @@ struct HomeView: View {
     @State private var pendingCut: SmartDevice?
     @State private var editing: SmartDevice?
     @State private var busyDevice: String?
-    @State private var powerError: String?
+    @State private var powerError: Problem?
     /// Plug screens pushed on the stack; the list stops polling while one covers it.
     @State private var path: [SmartDevice] = []
 
@@ -49,31 +50,21 @@ struct HomeView: View {
                 SettingsView().macSheetSize(height: 620).preferredColorScheme(theme.appearance.colorScheme ?? scheme)
             }
             .sheet(isPresented: $showingSetup) {
-                NavigationStack { HomeAssistantSetupView(showsCancel: true) }
+                NavigationStack { ConnectHomeView(showsCancel: true) { showingSetup = false } }
                     .macSheetSize(height: 620)
                     .preferredColorScheme(theme.appearance.colorScheme ?? scheme)
             }
             .sheet(item: $editing) { device in
-                EditPlugSheet(device: device).macSheetSize(height: 320).preferredColorScheme(theme.appearance.colorScheme ?? scheme)
+                DeviceSettingsSheet(device: device).macSheetSize().preferredColorScheme(theme.appearance.colorScheme ?? scheme)
             }
-            .confirmationDialog(
-                "The PC is still running",
-                isPresented: Binding(get: { pendingCut != nil }, set: { if !$0 { pendingCut = nil } }),
-                titleVisibility: .visible,
-                presenting: pendingCut
-            ) { device in
-                if model.canShutDownSafely(device) {
-                    Button("Shut Down PC") { model.turnPCOff(device) }
-                }
-                Button("Cut Power Anyway", role: .destructive) { Task { await setPower(false, for: device, confirmed: true) } }
-                Button("Cancel", role: .cancel) {}
-            } message: { device in
-                if model.canShutDownSafely(device) {
-                    Text("Ohm asks Windows to shut down, waits until the PC is off, then switches the plug off.")
-                } else {
-                    Text("Switching the plug off cuts power to a running PC, which can lose unsaved work. Shut Windows down first.")
-                }
+            .cutPowerDialog(for: $pendingCut) { device in
+                Task { await setPower(false, for: device, confirmed: true) }
             }
+            // A plug removed on its own screen takes that screen with it.
+            .onChange(of: model.devices.map(\.id)) { path.removeAll { model.device($0.id) == nil } }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { model.syncFromKeychain() }
         }
         // On the stack itself, not its root content, so a pairing link also works while a plug screen is open.
         .sheet(isPresented: Binding(
@@ -121,15 +112,15 @@ struct HomeView: View {
         if !model.isConfigured {
             EmptyStateView(
                 symbol: "house.fill",
-                title: "Connect Home Assistant",
-                message: "Ohm reaches your plugs through Home Assistant at home.",
+                title: "Connect your home",
+                message: "See and switch your plugs from anywhere.",
                 actionTitle: "Set Up"
             ) { showingSetup = true }
         } else if model.devices.isEmpty {
             EmptyStateView(
                 symbol: "powerplug.fill",
                 title: "No devices yet",
-                message: "Add a plug from Home Assistant.",
+                message: "Add your first plug to get started.",
                 actionTitle: "Add Device"
             ) { showingAdd = true }
         } else {
@@ -155,10 +146,11 @@ struct HomeView: View {
                 )
             }
 
-            if let error = powerError ?? model.readingsError {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
+            if let powerError {
+                // Nothing is switched by a "Try Again": the switch is right above.
+                ProblemCard(problem: powerError)
+            } else if let problem = model.readingsError {
+                ProblemCard(problem: problem) { Task { await model.refreshReadings() } }
             }
 
             AddDeviceRow { showingAdd = true }
@@ -182,7 +174,7 @@ struct HomeView: View {
             powerError = nil
             if !isDone { pendingCut = device }
         } catch {
-            powerError = error.localizedDescription
+            powerError = Problem(error)
         }
     }
 }
@@ -229,7 +221,7 @@ private struct DeviceRow: View {
             }
         }
         .contextMenu {
-            Button("Edit…", systemImage: "pencil", action: onEdit)
+            Button("Settings", systemImage: "gearshape", action: onEdit)
             Button("Remove", systemImage: "trash", role: .destructive, action: onRemove)
         }
     }

@@ -5,15 +5,14 @@ struct PlugDetailView: View {
     @Environment(\.palette) private var palette
     @Environment(AppModel.self) private var app
     @State var model: PlugModel
-    @State private var confirmingCut = false
-    @State private var confirmingShutdown = false
+    @State private var confirmingCut: SmartDevice?
     @State private var showingTimer = false
     @State private var showingEdit = false
     @State private var showingBIOSNote = false
     @State private var helperReach: HelperReach = .unknown
     @AppStorage("pcHelper.biosNoteShown") private var biosNoteShown = false
 
-    enum HelperReach: Equatable { case unknown, reachable(String), unreachable }
+    enum HelperReach: Equatable { case unknown, reachable, unreachable }
 
     private var isOn: Bool { model.reading?.isOn ?? false }
     private var metering: Bool { model.device.capabilities.contains(.metering) }
@@ -44,6 +43,11 @@ struct PlugDetailView: View {
                     }
                 }
 
+                if let problem = model.lastError {
+                    // Only reading is tried again from here. A failed command needs its own button.
+                    ProblemCard(problem: problem, retry: model.reading == nil ? { Task { await model.refresh() } } : nil)
+                }
+
                 if let shutdownStep {
                     ShutdownProgressCard(
                         step: shutdownStep,
@@ -58,7 +62,7 @@ struct PlugDetailView: View {
                         NavigationLink {
                             UsageView(device: device)
                         } label: {
-                            row(title: "Usage", detail: usageText(usage), systemImage: "chart.bar.fill")
+                            CardRow(title: "Usage", detail: usageText(usage), systemImage: "chart.bar.fill")
                         }
                         .buttonStyle(.plain)
                     }
@@ -66,34 +70,28 @@ struct PlugDetailView: View {
                         NavigationLink {
                             SchedulesView(model: model)
                         } label: {
-                            row(title: "Schedules", detail: schedulesText, systemImage: "calendar")
+                            CardRow(title: "Schedules", detail: schedulesText, systemImage: "calendar")
                         }
                         .buttonStyle(.plain)
                     }
                     if model.hasCountdown {
                         Button { showingTimer = true } label: {
-                            row(title: "Timer", detail: nil, systemImage: "timer") { timerDetail }
+                            CardRow(title: "Timer", systemImage: "timer") { timerDetail }
                         }
                         .buttonStyle(.plain)
                     }
                     if device.powersPC, device.capabilities.isSuperset(of: [.switchable, .metering]) {
                         NavigationLink {
-                            PCHelperView(device: device)
+                            PCLinkView(device: device)
                         } label: {
-                            row(title: "PC helper", detail: helperText, systemImage: "desktopcomputer")
+                            CardRow(title: "Your PC", detail: helperText, systemImage: "desktopcomputer")
                         }
                         .buttonStyle(.plain)
                     }
                     Button { showingEdit = true } label: {
-                        row(title: "Name and type", detail: nil, systemImage: "pencil")
+                        CardRow(title: "Plug settings", systemImage: "gearshape")
                     }
                     .buttonStyle(.plain)
-                }
-
-                if let error = model.lastError {
-                    Label(error, systemImage: "exclamationmark.triangle.fill")
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
                 }
 
                 if let updated = model.lastUpdated {
@@ -152,31 +150,19 @@ struct PlugDetailView: View {
         }
         .animation(.snappy, value: shutdownStep)
         .sheet(isPresented: $showingTimer) { TimerSheet(model: model).macSheetSize(height: 480) }
-        .sheet(isPresented: $showingEdit) { EditPlugSheet(device: device).macSheetSize(height: 320) }
+        .sheet(isPresented: $showingEdit) { DeviceSettingsSheet(device: device).macSheetSize() }
         .refreshable { await model.refresh() }
-        .confirmationDialog("The PC is still running", isPresented: $confirmingShutdown, titleVisibility: .visible) {
-            Button("Shut Down PC") { app.turnPCOff(device) }
-            Button("Cut Power Anyway", role: .destructive) { Task { _ = await model.setPower(false, confirmed: true) } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Ohm asks Windows to shut down, waits until the PC is off, then switches the plug off. If Windows doesn't shut down, the plug stays on.")
-        }
-        .alert("One-time PC setup", isPresented: $showingBIOSNote) {
+        .alert("Start your PC with the plug", isPresented: $showingBIOSNote) {
             Button("OK") { biosNoteShown = true }
         } message: {
-            Text("For the PC to start when the plug turns on, set \"Restore on AC Power Loss\" to \"Power On\" in its BIOS settings.")
+            Text("Once, in your PC's BIOS settings: set “Restore on AC Power Loss” to “Power On”.")
         }
-        .confirmationDialog("The PC is still running", isPresented: $confirmingCut, titleVisibility: .visible) {
-            Button("Cut Power Anyway", role: .destructive) { Task { _ = await model.setPower(false, confirmed: true) } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Switching the plug off cuts power to a running PC, which can lose unsaved work. Shut Windows down first.")
+        .cutPowerDialog(for: $confirmingCut) { _ in
+            Task { _ = await model.setPower(false, confirmed: true) }
         }
     }
 
-    private func confirmCut() {
-        if canShutDown { confirmingShutdown = true } else { confirmingCut = true }
-    }
+    private func confirmCut() { confirmingCut = device }
 
     private var usage: UsageModel? { app.usage(for: model.device) }
 
@@ -189,7 +175,7 @@ struct PlugDetailView: View {
         guard app.helper(for: device) != nil else { return "Set up" }
         switch helperReach {
         case .unknown: return "…"
-        case .reachable(let host): return host
+        case .reachable: return "Linked"
         case .unreachable: return "Not reachable"
         }
     }
@@ -201,8 +187,8 @@ struct PlugDetailView: View {
             return
         }
         helperReach = .unknown
-        if let status = try? await PCHelperClient(config: config).status() {
-            helperReach = .reachable(status.hostname)
+        if (try? await PCHelperClient(config: config).status()) != nil {
+            helperReach = .reachable
         } else if !Task.isCancelled {
             helperReach = .unreachable
         }
@@ -231,32 +217,5 @@ struct PlugDetailView: View {
         } else {
             Text("Off").foregroundStyle(palette.secondary)
         }
-    }
-
-    private func row(
-        title: String,
-        detail: String?,
-        systemImage: String,
-        @ViewBuilder trailing: () -> some View = { EmptyView() }
-    ) -> some View {
-        Card(radius: 24, padding: 20) {
-            HStack(spacing: 12) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(palette.accent)
-                    .frame(width: 24)
-                Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(palette.text)
-                Spacer()
-                Group {
-                    if let detail { Text(detail).foregroundStyle(palette.secondary) }
-                    trailing()
-                }
-                .font(.system(size: 16, weight: .medium))
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(palette.secondary.opacity(0.6))
-            }
-        }
-        .contentShape(Rectangle())
     }
 }

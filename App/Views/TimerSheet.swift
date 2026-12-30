@@ -23,9 +23,7 @@ struct TimerSheet: View {
                 } else {
                     picker
                 }
-                if let error = model.lastError {
-                    Label(error, systemImage: "xmark.octagon.fill").font(.footnote).foregroundStyle(.red)
-                }
+                if let problem = model.lastError { ProblemCard(problem: problem) }
                 Spacer(minLength: 0)
             }
             .padding(20)
@@ -37,11 +35,11 @@ struct TimerSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }
-            .confirmationDialog("The PC is still running", isPresented: $confirmingCut, titleVisibility: .visible) {
+            .alert(CutPowerWarning.title, isPresented: $confirmingCut) {
                 Button("Start Timer Anyway", role: .destructive) { start(turningOn: false) }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("When the timer ends the plug switches off and cuts power to the PC. Shut Windows down before then.")
+                Text("Shut it down before the timer ends, or it loses power while running.")
             }
         }
         .presentationDetents([.medium, .large])
@@ -107,9 +105,7 @@ struct TimerSheet: View {
                 .foregroundStyle(palette.text)
 
             if turnsOn == false && model.device.powersPC {
-                Label("Turning the plug off cuts power to the PC.", systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
+                CautionNote("Shut down your PC before the timer ends.")
             }
 
             Button {

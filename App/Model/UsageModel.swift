@@ -7,7 +7,7 @@ import OhmKit
 /// `UsageArchive` keeps it on this device and tops it up from Home Assistant.
 @Observable
 final class UsageModel {
-    enum State: Equatable { case idle, loading, loaded, failed(String) }
+    enum State: Equatable { case idle, loading, loaded, failed(Problem) }
 
     /// In the home's time zone, with the user's locale and first weekday.
     let calendar: Calendar
@@ -25,7 +25,7 @@ final class UsageModel {
     @ObservationIgnored private var running: Task<Error?, Never>?
     /// Power curves of days too old for `history`, by midnight, last used at the end.
     private var curves: [(day: Date, samples: [PowerSample])] = []
-    private var curveFailure: (day: Date, message: String)?
+    private var curveFailure: (day: Date, problem: Problem)?
 
     init(device: SmartDevice, client: HomeAssistantClient, timeZone: TimeZone) {
         var calendar = Calendar.current
@@ -73,7 +73,7 @@ final class UsageModel {
             state = .loaded
             return nil
         } catch {
-            if !Task.isCancelled { state = .failed(error.localizedDescription) }
+            if !Task.isCancelled { state = .failed(Problem(error)) }
             return error
         }
     }
@@ -96,8 +96,8 @@ final class UsageModel {
     }
 
     /// Why a day's power curve couldn't be loaded.
-    func powerCurveError(on day: DateInterval) -> String? {
-        curveFailure?.day == day.start ? curveFailure?.message : nil
+    func powerCurveError(on day: DateInterval) -> Problem? {
+        curveFailure?.day == day.start ? curveFailure?.problem : nil
     }
 
     /// Loads a past day's power curve if it isn't here. Today's comes with `refresh()`.
@@ -117,7 +117,7 @@ final class UsageModel {
             if curves.count > Self.keptCurves { curves.removeFirst() }
             if curveFailure?.day == day.start { curveFailure = nil }
         } catch {
-            if !Task.isCancelled { curveFailure = (day.start, error.localizedDescription) }
+            if !Task.isCancelled { curveFailure = (day.start, Problem(error)) }
         }
     }
 }

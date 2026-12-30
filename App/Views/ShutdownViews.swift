@@ -36,35 +36,6 @@ extension SafeShutdown.Step {
     }
 }
 
-extension SafeShutdown.Failure {
-    var message: String {
-        switch self {
-        case .plugUnreadable(let detail):
-            "Couldn't read the plug (\(detail)), so nothing was changed."
-        case .helperUnreachable(let code):
-            code == .timedOut
-                ? "The PC helper didn't answer in time. Is the PC on and Tailscale connected on both devices?"
-                : "Can't reach the PC helper. Check that Tailscale is connected here and on the PC, and that the Ohm Helper service is running."
-        case .helperUnauthorized:
-            "The PC helper rejected the token. Pair again from the helper's tray icon."
-        case .helperError(let detail):
-            "The PC helper answered with an error: \(detail)"
-        case .windowsRefused(let detail):
-            "Windows refused to shut down: \(detail)"
-        case .pcStillRunning(let watts, let dryRun):
-            if dryRun {
-                "The helper is in dry-run mode, so Windows kept running. That's the expected result of a test."
-            } else {
-                "Windows didn't finish shutting down\(watts.map { " (still \($0.formatted(.number.precision(.fractionLength(0)))) W)" } ?? ""). An app may be asking to save its work."
-            }
-        case .cutFailed(let detail):
-            "The PC is off, but switching the plug off failed: \(detail)"
-        case .cancelled:
-            "Stopped waiting for the PC."
-        }
-    }
-}
-
 /// Checklist card for a running or finished safe shutdown.
 struct ShutdownProgressCard: View {
     @Environment(\.palette) private var palette
@@ -136,20 +107,19 @@ struct ShutdownProgressCard: View {
     @ViewBuilder private func outcome(_ result: SafeShutdown.Result) -> some View {
         switch result {
         case .poweredOff:
-            Label("Windows shut down and the plug is off.", systemImage: "checkmark.circle.fill")
+            Label("Your PC is shut down and the plug is off.", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(palette.success)
         case .alreadyOff:
             Label("The plug is already off.", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(palette.success)
         case .failed(let failure):
             VStack(alignment: .leading, spacing: 6) {
-                Label(failure.message, systemImage: failure == .cancelled ? "pause.circle.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(failure == .cancelled ? palette.secondary : .orange)
-                    .fixedSize(horizontal: false, vertical: true)
+                ProblemNotice(problem: Problem(failure), symbol: failure == .cancelled ? "pause.fill" : "exclamationmark.triangle.fill")
                 if failure.plugWasLeftOn {
                     Text("The plug was left on.")
                         .font(.system(size: 13))
                         .foregroundStyle(palette.secondary)
+                        .padding(.leading, 44) // Under the notice's text, past its icon.
                 }
             }
         }

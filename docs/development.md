@@ -67,9 +67,13 @@ With a paid developer account the installed app keeps working for a year. To ins
 
 **Devices** added on the home screen are saved in UserDefaults. A device's ID is the plug's hardware address, so its PC helper link survives removing and re-adding it. Home Assistant's own ID and sensor names can change, so `AppModel.syncWithHomeAssistant` refreshes them at launch.
 
+**Errors on screen** are a `Problem` (OhmKit): a short title anyone understands, and the technical cause as its detail. Views show it with `ProblemNotice` or `ProblemCard`. Never show `localizedDescription` directly. `ProblemTests` keeps technical words out of the titles; add new error cases there.
+
+**Changes from another device:** `AppModel.syncFromKeychain` picks up a connection or PC link that arrived through iCloud Keychain, whenever Ohm comes to the front and every 5 s on the "Connect Your Home" screen.
+
 **Polling** (`LivePolling.swift`, `PollBackoff`): the plug screen reads its plug every 3 s, the home screen every 10 s (it pauses while a plug screen is open on top of it). Everything stops when the app is in the background, slows to 30 s on the Mac while Ohm isn't in front, and backs off after errors, up to 60 s.
 
-**Moving from the Tuya version** (`LegacyCleanup.swift`): on first launch it deletes the old Tuya keys, devices and saved history. The old PC helper links are moved, not deleted: the PC Helper screen of a new plug offers them, and nothing is linked until you tap.
+**Moving from the Tuya version** (`LegacyCleanup.swift`): on first launch it deletes the old Tuya keys, devices and saved history. The old PC helper links are moved, not deleted: the "Your PC" screen of a new plug offers them, and nothing is linked until you tap.
 
 Turning the plug **off** while the PC draws load asks for confirmation first, because it cuts power to a running PC. With a PC helper linked, the choice also offers **Shut Down PC** (below).
 

@@ -7,7 +7,7 @@ struct SchedulesView: View {
     let model: PlugModel
 
     @State private var editing: PlugSchedule?
-    @State private var actionError: String?
+    @State private var actionError: Problem?
     /// An "off" schedule of a PC's plug, waiting for the user to confirm turning it on.
     @State private var confirming: PlugSchedule?
 
@@ -19,10 +19,9 @@ struct SchedulesView: View {
                     .foregroundStyle(palette.text)
                     .padding(.bottom, 8)
                 content
-                if let error = actionError ?? model.schedulesError {
-                    Label(error, systemImage: "exclamationmark.triangle.fill")
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
+                if let problem = actionError ?? model.schedulesError {
+                    // A failed change isn't tried again here: the switch or the editor does that.
+                    ProblemCard(problem: problem, retry: actionError == nil ? { Task { await model.loadSchedules() } } : nil)
                 }
             }
             .padding(.horizontal, 20)
@@ -54,7 +53,7 @@ struct SchedulesView: View {
             Button("Cancel", role: .cancel) {}
         } message: { schedule in
             let days = ScheduleFormat.days(schedule, once: model.plugTimeZone.map { schedule.upcomingDay(in: $0) })
-            Text("It cuts power to the PC at \(schedule.time) (\(days)). Make sure Windows is shut down by then.")
+            Text("It cuts power to your PC at \(schedule.time) (\(days)). Shut the PC down before then.")
         }
     }
 
@@ -62,13 +61,8 @@ struct SchedulesView: View {
         switch model.schedulesState {
         case .loading:
             ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
-        case .failed(let message):
-            Card {
-                VStack(alignment: .leading, spacing: 12) {
-                    Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    Button("Try Again") { Task { await model.loadSchedules() } }
-                }
-            }
+        case .failed(let problem):
+            ProblemCard(problem: problem) { Task { await model.loadSchedules() } }
         case .loaded:
             if model.schedules.isEmpty {
                 Card {
@@ -76,7 +70,7 @@ struct SchedulesView: View {
                         Text("No schedules yet")
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(palette.text)
-                        Text("Turn the plug on or off at set times. The plug runs them by itself, so they work with your phone off.")
+                        Text("Turn the plug on or off at set times, even while your phone is off.")
                             .font(.system(size: 15))
                             .foregroundStyle(palette.secondary)
                     }
@@ -96,8 +90,8 @@ struct SchedulesView: View {
             }
             if model.otherScheduleCount > 0 {
                 Text(model.otherScheduleCount == 1
-                    ? "1 other schedule on this plug does more than turn it on or off at a set time, so Ohm leaves it alone."
-                    : "\(model.otherScheduleCount) other schedules on this plug do more than turn it on or off at a set time, so Ohm leaves them alone.")
+                    ? "1 more schedule was made outside Ohm and can't be changed here."
+                    : "\(model.otherScheduleCount) more schedules were made outside Ohm and can't be changed here.")
                     .font(.footnote)
                     .foregroundStyle(palette.secondary)
             }
@@ -203,7 +197,7 @@ struct ScheduleEditor: View {
     private let original: PlugSchedule?
     @State private var schedule: PlugSchedule
     @State private var isSaving = false
-    @State private var error: String?
+    @State private var error: Problem?
 
     private var isNew: Bool { original == nil }
 
@@ -263,17 +257,10 @@ struct ScheduleEditor: View {
                     }
 
                     if !schedule.turnOn && model.device.powersPC {
-                        Label("Turning the plug off cuts power to the PC. Make sure Windows is shut down by then.",
-                              systemImage: "exclamationmark.triangle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(.orange)
+                        CautionNote("Shut down your PC before this time.")
                     }
 
-                    if let error {
-                        Label(error, systemImage: "xmark.octagon.fill")
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
+                    if let error { ProblemCard(problem: error) }
 
                     if !isNew {
                         Button("Delete Schedule", role: .destructive) {

@@ -221,7 +221,7 @@ recorder:
 
 1. In Home Assistant, open **Settings → People → Users** and add a user called **Ohm**, with **Administrator** on. Plug commands and statistics need it.
 2. Log in as that user, open its profile → **Security**, and create a **long-lived access token**. It's shown only once.
-3. In Ohm, tap **Set Up** and enter `https://<name>.<your-tailnet>.ts.net` and the token. Ohm tests them before saving. They're stored in the Keychain, and iCloud shares them with your other devices.
+3. In Ohm on the Mac, click **Set Up** and enter `https://<name>.<your-tailnet>.ts.net` and the token. Ohm tests them before saving. They're stored in the Keychain, and iCloud shares them with your other devices. On an iPhone without a Mac, tap **Set Up** → **Enter manually**.
 4. Tap **+**, pick the plug, name it, and choose whether it powers a PC.
 
 The device's Tailscale must be on whenever you use Ohm, also at home.
