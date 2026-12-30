@@ -25,7 +25,7 @@ struct HomeAssistantForm: View {
 
     var body: some View {
         Section {
-            TextField("https://homeassistant.tailnet.ts.net", text: $address)
+            TextField("Address", text: $address, prompt: Text(verbatim: "https://homeassistant.tailnet.ts.net"))
                 .autocorrectionDisabled()
                 #if os(iOS)
                 .textInputAutocapitalization(.never)

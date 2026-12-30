@@ -284,7 +284,8 @@ private struct PlugDetailsPage: View {
     var body: some View {
         Form {
             Section("Name") {
-                TextField("Desk PC", text: $model.name)
+                TextField("Name", text: $model.name, prompt: Text("Desk PC"))
+                    .labelsHidden()
             }
             Section {
                 TextField("Password", text: $model.plugPassword)

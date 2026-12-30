@@ -35,7 +35,7 @@ struct PCHelperView: View {
             }
 
             Section {
-                TextField("https://your-pc.tailnet.ts.net", text: $address)
+                TextField("Address", text: $address, prompt: Text(verbatim: "https://your-pc.tailnet.ts.net"))
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)

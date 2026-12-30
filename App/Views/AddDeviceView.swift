@@ -108,7 +108,8 @@ struct PlugForm: View {
     var body: some View {
         Form {
             Section("Name") {
-                TextField("Desk PC", text: $name)
+                TextField("Name", text: $name, prompt: Text("Desk PC"))
+                    .labelsHidden()
             }
             Section {
                 Toggle("This plug powers a PC", isOn: $powersPC)
