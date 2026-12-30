@@ -1,7 +1,7 @@
 import OhmKit
 import SwiftUI
 
-/// Repeating or one-off on/off times, stored as Tuya cloud timers so they run with the app closed.
+/// Repeating or one-off on/off times, stored on the plug, so they run with the app closed.
 struct SchedulesView: View {
     @Environment(\.palette) private var palette
     let model: PlugModel
@@ -45,8 +45,6 @@ struct SchedulesView: View {
         switch model.schedulesState {
         case .loading:
             ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
-        case .notSubscribed:
-            NotSubscribedCard()
         case .failed(let message):
             Card {
                 VStack(alignment: .leading, spacing: 12) {
@@ -61,7 +59,7 @@ struct SchedulesView: View {
                         Text("No schedules yet")
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(palette.text)
-                        Text("Turn the plug on or off at set times. Schedules run in Tuya's cloud, so they work with your phone off.")
+                        Text("Turn the plug on or off at set times. The plug runs them by itself, so they work with your phone off.")
                             .font(.system(size: 15))
                             .foregroundStyle(palette.secondary)
                     }
@@ -80,7 +78,7 @@ struct SchedulesView: View {
             }
             AddRow(title: "Add a schedule") { editing = Self.newSchedule() }
             if model.otherTimerCount > 0 {
-                Text("\(model.otherTimerCount) other timer\(model.otherTimerCount == 1 ? "" : "s") on this plug (made in Smart Life) \(model.otherTimerCount == 1 ? "isn't" : "aren't") shown here.")
+                Text("\(model.otherTimerCount) other timer\(model.otherTimerCount == 1 ? "" : "s") on this plug (made elsewhere) \(model.otherTimerCount == 1 ? "isn't" : "aren't") shown here.")
                     .font(.footnote)
                     .foregroundStyle(palette.secondary)
             }
@@ -124,27 +122,6 @@ private struct ScheduleRow: View {
             }
         }
         .contentShape(Rectangle())
-    }
-}
-
-/// Shown until the Tuya project subscribes to the Device Timer API.
-private struct NotSubscribedCard: View {
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 10) {
-                Label("One more Tuya service needed", systemImage: "key.horizontal")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(palette.text)
-                Text("Schedules use Tuya's **Device Timer** API, which your cloud project hasn't subscribed to yet. In the Tuya console open Cloud → your project → Service API → Go to Authorize, add the Device Timer service, then come back.")
-                    .font(.system(size: 15))
-                    .foregroundStyle(palette.secondary)
-                Text("The countdown timer works without it.")
-                    .font(.system(size: 15))
-                    .foregroundStyle(palette.secondary)
-            }
-        }
     }
 }
 

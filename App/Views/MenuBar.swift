@@ -3,11 +3,11 @@ import AppKit
 import OhmKit
 import SwiftUI
 
-/// How often the menu bar refreshes readings. Slow while the menu is closed (only the
-/// label needs it, and the Tuya cloud plan caps API calls); faster while it's open.
+/// How often the menu bar refreshes readings. Slower while the menu is closed, when
+/// only the label needs it.
 enum MenuBarRefresh {
-    static let closed: Duration = .seconds(300)
-    static let open: Duration = .seconds(15)
+    static let closed: Duration = .seconds(60)
+    static let open: Duration = .seconds(5)
 }
 
 /// The status-item label: the Ohm mark plus the combined draw, e.g. "Ω 92 W".
@@ -24,7 +24,7 @@ struct MenuBarLabel: View {
         }
         .accessibilityLabel(model.totalWatts.map { "Ohm, \(Int($0.rounded())) watts" } ?? "Ohm")
         .task(id: model.devices.map(\.id)) {
-            await pollLoop(every: MenuBarRefresh.closed, stretch: model.pollingStretch) { await model.refreshReadings() }
+            await pollLoop(every: MenuBarRefresh.closed) { await model.refreshReadings() }
         }
     }
 }
@@ -57,7 +57,7 @@ struct MenuBarView: View {
         .frame(width: 320)
         .background(palette.background)
         .task(id: model.devices.map(\.id)) {
-            await pollLoop(every: MenuBarRefresh.open, stretch: model.pollingStretch) { await model.refreshReadings() }
+            await pollLoop(every: MenuBarRefresh.open) { await model.refreshReadings() }
         }
         .task(id: model.devices.map(\.id)) {
             for device in model.devices where device.capabilities.contains(.metering) {
@@ -78,13 +78,14 @@ struct MenuBarView: View {
 
     @ViewBuilder private var content: some View {
         if !model.isConfigured {
-            message("Set up your Tuya account in the Ohm window to see your devices.")
+            message("Connect Home Assistant in the Ohm window to see your devices.")
         } else if model.devices.isEmpty {
             message("No devices yet. Add one in the Ohm window.")
         } else {
             ForEach(model.devices) { device in
                 MenuDeviceRow(
                     device: device,
+                    isOnline: model.isOnline(device),
                     reading: model.readings[device.id],
                     todayKWh: model.usage(for: device)?.todayKWh(),
                     shutdown: model.shutdowns[device.id],
@@ -133,7 +134,7 @@ struct MenuBarView: View {
 
     private func toggle(_ device: SmartDevice) {
         guard let reading = model.readings[device.id], let isOn = reading.isOn else { return }
-        if isOn && ComputerPowerState(reading: reading) == .running {
+        if device.wouldCutRunningPC(reading) {
             withAnimation(.snappy) { pendingCut = device.id }
         } else {
             Task { await setPower(!isOn, for: device) }
@@ -148,7 +149,7 @@ struct MenuBarView: View {
             try await model.setPower(isOn, for: device)
             powerError = nil
         } catch {
-            powerError = PlugModel.describe(error)
+            powerError = error.localizedDescription
         }
     }
 }
@@ -156,6 +157,7 @@ struct MenuBarView: View {
 private struct MenuDeviceRow: View {
     @Environment(\.palette) private var palette
     let device: SmartDevice
+    let isOnline: Bool
     let reading: PlugReading?
     let todayKWh: Double?
     let shutdown: SafeShutdown.Step?
@@ -186,7 +188,7 @@ private struct MenuDeviceRow: View {
                             .font(.system(size: 12))
                             .foregroundStyle(palette.secondary)
                             .contentTransition(.numericText())
-                        if let todayKWh, device.isOnline {
+                        if let todayKWh, isOnline {
                             Text("\(todayKWh.formatted(.number.precision(.fractionLength(2)))) kWh today")
                                 .font(.system(size: 12))
                                 .foregroundStyle(palette.secondary)
@@ -211,9 +213,9 @@ private struct MenuDeviceRow: View {
     }
 
     private var subtitle: String {
-        guard device.isOnline else { return "Offline" }
+        guard isOnline else { return "Offline" }
         guard let reading else { return "Connecting…" }
-        return ComputerPowerState(reading: reading).summary(watts: reading.powerWatts)
+        return reading.summary(powersPC: device.powersPC)
     }
 
     private func shutdownStatus(_ step: SafeShutdown.Step) -> some View {

@@ -22,6 +22,18 @@ struct PCHelperView: View {
 
     var body: some View {
         Form {
+            if linked == nil, !app.unassignedHelpers.isEmpty {
+                Section {
+                    ForEach(app.unassignedHelpers, id: \.self) { config in
+                        Button("Use \(config.host)") { assign(config) }
+                    }
+                } header: {
+                    Text("From your previous plug")
+                } footer: {
+                    Text("Only use it if this plug now powers that PC: Ohm asks it to shut down before switching the plug off.")
+                }
+            }
+
             Section {
                 TextField("https://your-pc.tailnet.ts.net", text: $address)
                     .autocorrectionDisabled()
@@ -97,6 +109,17 @@ struct PCHelperView: View {
         }
     }
 
+    private func assign(_ config: PCHelperConfig) {
+        do {
+            try app.assign(config, to: device)
+            address = config.url.absoluteString
+            saveError = nil
+            Task { await test(config) }
+        } catch {
+            saveError = "Couldn't save to the Keychain."
+        }
+    }
+
     private func save() {
         guard let entered else { return }
         do {
@@ -133,7 +156,7 @@ struct PairHelperSheet: View {
     @State private var error: String?
 
     private var candidates: [SmartDevice] {
-        app.devices.filter { $0.capabilities.isSuperset(of: [.switchable, .metering]) }
+        app.devices.filter { $0.powersPC && $0.capabilities.isSuperset(of: [.switchable, .metering]) }
     }
 
     var body: some View {
@@ -146,7 +169,7 @@ struct PairHelperSheet: View {
                 }
 
                 if candidates.isEmpty {
-                    Text("Add the plug that powers this PC first, then open the pairing link again.")
+                    Text("Add the plug that powers this PC first, with \"This plug powers a PC\" on, then open the pairing link again.")
                         .foregroundStyle(.secondary)
                 } else {
                     Section("Which plug powers it?") {

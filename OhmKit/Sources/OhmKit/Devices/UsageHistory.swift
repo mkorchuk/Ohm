@@ -53,8 +53,7 @@ public struct UsageStats: Sendable, Equatable {
     public var runningTime: TimeInterval
 }
 
-/// A device's power and energy history, built from Tuya report logs.
-/// Tuya only keeps logs for a limited time, so the app caches and merges these.
+/// A device's power and energy history.
 public struct UsageHistory: Sendable, Equatable, Codable {
     /// Oldest first.
     public private(set) var power: [PowerSample]
@@ -64,24 +63,6 @@ public struct UsageHistory: Sendable, Equatable, Codable {
     public init(power: [PowerSample] = [], energy: [EnergySample] = []) {
         self.power = Self.normalized(power)
         self.energy = Self.normalized(energy)
-    }
-
-    /// Reads `cur_power` and `add_ele` logs; other codes are ignored.
-    public init(logs: [TuyaReportLog], specification: TuyaSpecification? = nil) {
-        var power: [PowerSample] = []
-        var energy: [EnergySample] = []
-        for log in logs {
-            guard let raw = log.value.intValue else { continue }
-            switch log.code {
-            case "cur_power":
-                power.append(PowerSample(date: log.date, watts: PlugReading.scaled(raw, code: log.code, specification: specification).value))
-            case "add_ele":
-                energy.append(EnergySample(date: log.date, kWh: PlugReading.scaled(raw, code: log.code, specification: specification).value))
-            default:
-                continue
-            }
-        }
-        self.init(power: power, energy: energy)
     }
 
     public var isEmpty: Bool { power.isEmpty && energy.isEmpty }

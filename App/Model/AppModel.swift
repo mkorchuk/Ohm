@@ -2,93 +2,82 @@ import Foundation
 import Observation
 import OhmKit
 
-/// App-wide state: credentials, the Tuya client, and the devices shown on the home screen.
+/// App-wide state: the Home Assistant connection and the devices shown on the home screen.
 @Observable
 final class AppModel {
-    private(set) var credentials: TuyaCredentials?
-    private(set) var credentialSource: CredentialSource = .none
-    private(set) var client: TuyaClient?
+    private(set) var connection: HomeAssistantConfig?
+    private(set) var connectionSource: CredentialSource = .none
+    private(set) var client: HomeAssistantClient?
     private(set) var devices: [SmartDevice] = []
 
-    private static let devicesKey = "savedDevices"
+    private static let devicesKey = "devices"
+    private static let timeZoneKey = "homeTimeZone"
 
     init() {
-        loadCallBudget()
-        loadCredentials()
+        LegacyCleanup.runIfNeeded()
         loadDevices()
         loadHelpers()
+        loadConnection()
     }
 
     var isConfigured: Bool { client != nil }
 
-    // MARK: Credentials
+    // MARK: Connection
 
-    func loadCredentials() {
-        if let stored = CredentialStore.load() {
+    func loadConnection() {
+        if let stored = HomeAssistantStore.load() {
             use(stored, source: .keychain)
-        } else if let dev = CredentialStore.loadDevSecrets() {
+        } else if let dev = HomeAssistantStore.loadDevConfig() {
             use(dev, source: .devFile)
         } else {
-            credentials = nil
+            connection = nil
             client = nil
-            credentialSource = .none
+            connectionSource = .none
+            usageModels = [:]
+            readings = [:]
         }
     }
 
-    func saveCredentials(_ credentials: TuyaCredentials) throws {
-        try CredentialStore.save(credentials)
-        use(credentials, source: .keychain)
+    func saveConnection(_ config: HomeAssistantConfig) throws {
+        try HomeAssistantStore.save(config)
+        use(config, source: .keychain)
     }
 
-    func forgetCredentials() {
-        CredentialStore.delete()
-        loadCredentials()
+    func forgetConnection() {
+        HomeAssistantStore.delete()
+        loadConnection()
     }
 
-    private func use(_ credentials: TuyaCredentials, source: CredentialSource) {
-        self.credentials = credentials
-        self.credentialSource = source
-        let transport = CountingTransport(URLSession.shared) { [weak self] in
-            Task { @MainActor in self?.recordCall() }
-        }
-        self.client = TuyaClient(credentials: credentials, transport: transport)
+    private func use(_ config: HomeAssistantConfig, source: CredentialSource) {
+        let client = HomeAssistantClient(config: config)
+        connection = config
+        connectionSource = source
+        self.client = client
         usageModels = [:]
+        Task { await syncWithHomeAssistant() }
     }
 
-    // MARK: API call budget
+    /// Home Assistant's time zone: its days and months are the ones charts use.
+    private(set) var homeTimeZone = UserDefaults.standard.string(forKey: timeZoneKey).flatMap(TimeZone.init(identifier:)) ?? .current
 
-    /// This device's monthly share of Tuya's API calls. Automatic refreshing slows when
-    /// usage runs ahead of it (see `CallBudget`).
-    private(set) var callBudget = CallBudget()
-    private static let callBudgetKey = "tuyaCallBudget"
-
-    /// How much to slow automatic polling right now; nil means don't poll automatically.
-    func pollingStretch() -> Double? {
-        callBudget.stretch(at: Date())
-    }
-
-    func setCallBudget(monthlyLimit: Int? = nil, resetDay: Int? = nil) {
-        if let monthlyLimit { callBudget.monthlyLimit = monthlyLimit }
-        if let resetDay { callBudget.changeResetDay(to: resetDay, at: Date()) }
-        saveCallBudget()
-    }
-
-    private func recordCall() {
-        callBudget.record(at: Date())
-        saveCallBudget()
-    }
-
-    private func loadCallBudget() {
-        guard let data = UserDefaults.standard.data(forKey: Self.callBudgetKey),
-              let saved = try? JSONDecoder().decode(CallBudget.self, from: data)
-        else { return }
-        callBudget = saved
-    }
-
-    private func saveCallBudget() {
-        if let data = try? JSONEncoder().encode(callBudget) {
-            UserDefaults.standard.set(data, forKey: Self.callBudgetKey)
+    /// Picks up the time zone, and plugs whose Home Assistant ID or sensors changed.
+    /// Fails quietly: the saved values keep working, and polling reports a lost connection.
+    func syncWithHomeAssistant() async {
+        guard let client else { return }
+        if let info = try? await client.serverInfo(), let zone = TimeZone(identifier: info.timeZone) {
+            homeTimeZone = zone
+            UserDefaults.standard.set(zone.identifier, forKey: Self.timeZoneKey)
         }
+        guard let plugs = try? await client.plugs() else { return }
+        var updated = devices
+        for plug in plugs {
+            guard let index = updated.firstIndex(where: { $0.id == plug.id }) else { continue }
+            updated[index].update(from: plug)
+        }
+        guard updated != devices else { return }
+        devices = updated
+        usageModels = [:]
+        saveDevices()
     }
 
     // MARK: Usage history
@@ -99,14 +88,20 @@ final class AppModel {
     func usage(for device: SmartDevice) -> UsageModel? {
         guard let client else { return nil }
         if let existing = usageModels[device.id] { return existing }
-        let model = UsageModel(device: device, client: client) { [weak self] in self?.pollingStretch() ?? 1 }
+        let model = UsageModel(device: device, client: client, timeZone: homeTimeZone)
         usageModels[device.id] = model
         return model
     }
 
     // MARK: Live readings (home screen)
 
+    /// The latest reading of each plug. A plug that couldn't be read has none, so a stale
+    /// one never decides whether switching off is safe.
     private(set) var readings: [String: PlugReading] = [:]
+    /// Plugs that didn't answer Home Assistant at the last try.
+    private(set) var offline: Set<String> = []
+
+    func isOnline(_ device: SmartDevice) -> Bool { !offline.contains(device.id) }
 
     /// Combined draw of all metering devices, or nil before the first reading.
     var totalWatts: Double? {
@@ -124,40 +119,61 @@ final class AppModel {
         var lastError: Error?
         for device in devices {
             do {
-                let points = try await client.deviceStatus(device.id)
-                readings[device.id] = PlugReading(dataPoints: points)
+                note(try await ShellyPlug(client: client, deviceID: device.homeAssistantID).reading(), for: device)
             } catch {
-                lastError = error
+                if error is CancellationError { return nil }
+                note(error, for: device)
+                // One plug being unplugged isn't a connection problem: its row says "Offline".
+                if (error as? HomeAssistantError)?.isAboutThePlug != true { lastError = error }
             }
         }
-        readingsError = lastError.map(PlugModel.describe)
+        readingsError = lastError?.localizedDescription
         return lastError
+    }
+
+    /// Records a reading made elsewhere (the plug's own screen), so every screen agrees.
+    func note(_ reading: PlugReading, for device: SmartDevice) {
+        readings[device.id] = reading
+        offline.remove(device.id)
+    }
+
+    func note(_ error: Error, for device: SmartDevice) {
+        readings[device.id] = nil
+        if (error as? HomeAssistantError)?.isAboutThePlug == true { offline.insert(device.id) }
     }
 
     func setPower(_ isOn: Bool, for device: SmartDevice) async throws {
         guard let client else { return }
-        try await client.setSwitch(isOn, deviceID: device.id)
+        try await ShellyPlug(client: client, deviceID: device.homeAssistantID).setSwitch(isOn)
         readings[device.id]?.isOn = isOn
     }
 
     // MARK: Devices
 
-    /// Devices in the linked Smart Life account that aren't on the home screen yet.
-    func availableDevices() async throws -> [TuyaDeviceInfo] {
+    func device(_ id: SmartDevice.ID) -> SmartDevice? { devices.first { $0.id == id } }
+
+    /// Plugs in Home Assistant that aren't on the home screen yet.
+    func availablePlugs() async throws -> [DiscoveredPlug] {
         guard let client else { return [] }
         let added = Set(devices.map(\.id))
-        return try await client.linkedDevices().filter { !added.contains($0.id) }
+        return try await client.plugs().filter { !added.contains($0.id) }
     }
 
-    func addDevice(_ info: TuyaDeviceInfo) async throws {
-        guard let client else { return }
-        let spec = try? await client.specification(info.id)
-        devices.append(SmartDevice(info: info, specification: spec))
+    func add(_ plug: DiscoveredPlug, name: String, powersPC: Bool) {
+        devices.removeAll { $0.id == plug.id }
+        devices.append(SmartDevice(plug: plug, name: name, powersPC: powersPC))
         saveDevices()
     }
 
-    func removeDevices(at offsets: IndexSet) {
-        devices.remove(atOffsets: offsets)
+    func edit(_ device: SmartDevice, name: String, powersPC: Bool) {
+        guard let index = devices.firstIndex(where: { $0.id == device.id }) else { return }
+        devices[index].name = name
+        devices[index].powersPC = powersPC
+        saveDevices()
+    }
+
+    func remove(_ device: SmartDevice) {
+        devices.removeAll { $0.id == device.id }
         saveDevices()
     }
 
@@ -210,14 +226,31 @@ final class AppModel {
         helpers = updated
     }
 
+    /// Links made before Ohm used Home Assistant. They name a plug that no longer exists here, so the
+    /// user picks the plug they belong to now (`PCHelperView`).
+    var unassignedHelpers: [PCHelperConfig] {
+        helpers.filter { !Self.isPlugID($0.key) }.values.sorted { $0.host < $1.host }
+    }
+
+    /// Links `device` to an unassigned helper, which is then assigned.
+    func assign(_ config: PCHelperConfig, to device: SmartDevice) throws {
+        var updated = helpers.filter { Self.isPlugID($0.key) || $0.value != config }
+        updated[device.id] = config
+        try PCHelperStore.save(updated)
+        helpers = updated
+    }
+
+    private static func isPlugID(_ id: String) -> Bool { id.count == 12 && id.allSatisfy(\.isHexDigit) }
+
     private func loadHelpers() {
         helpers = PCHelperStore.load()
         devHelper = PCHelperStore.loadDevHelper()
     }
 
-    /// Safe shutdown needs a helper, plus a plug that switches and measures watts.
+    /// Safe shutdown needs a helper, plus a PC's plug that switches and measures watts.
     func canShutDownSafely(_ device: SmartDevice) -> Bool {
-        helper(for: device) != nil
+        device.powersPC
+            && helper(for: device) != nil
             && device.capabilities.isSuperset(of: [.switchable, .metering])
     }
 
@@ -231,12 +264,13 @@ final class AppModel {
     func turnPCOff(_ device: SmartDevice) {
         guard let client, let config = helper(for: device), !isShuttingDown(device) else { return }
         let deviceID = device.id
+        let plug = ShellyPlug(client: client, deviceID: device.homeAssistantID)
         let helper = PCHelperClient(config: config)
         let dependencies = SafeShutdown.Dependencies(
-            readPlug: { PlugReading(dataPoints: try await client.deviceStatus(deviceID)) },
+            readPlug: { try await plug.reading() },
             helperStatus: { try await helper.status() },
             requestShutdown: { try await helper.shutdown() },
-            cutPower: { try await client.setSwitch(false, deviceID: deviceID) }
+            cutPower: { try await plug.setSwitch(false) }
         )
 
         shutdowns[deviceID] = .checkingPlug

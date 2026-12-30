@@ -50,7 +50,7 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
-        INFOPLIST_KEY_NSFaceIDUsageDescription: Ohm uses Face ID to show your Tuya account keys.
+        INFOPLIST_KEY_NSFaceIDUsageDescription: Ohm uses Face ID to show your Home Assistant connection.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
@@ -64,7 +64,7 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           # Debug builds only: copy the git-ignored Secrets.local.json into the app so it
-          # can talk to Tuya without typing keys. Release builds never include it.
+          # can reach Home Assistant without typing its token. Release builds never include it.
           DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/DevSecrets.json"
           if [ "$CONFIGURATION" = "Debug" ] && [ -f "$SRCROOT/Secrets.local.json" ]; then
             cp "$SRCROOT/Secrets.local.json" "$DEST"

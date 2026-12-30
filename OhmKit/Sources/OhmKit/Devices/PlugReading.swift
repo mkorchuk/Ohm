@@ -1,68 +1,35 @@
 import Foundation
 
-/// A smart plug's state, decoded from Tuya data points into real units.
+/// A smart plug's state, read from the plug itself.
 public struct PlugReading: Sendable, Equatable {
     public var isOn: Bool?
     public var powerWatts: Double?
     public var voltageVolts: Double?
     public var currentAmps: Double?
-    /// Energy used since the plug's previous `add_ele` report (about every 30 min), not a running total.
-    /// For totals, sum the report logs (`UsageHistory`).
-    public var energyKWh: Double?
-    public var countdownSeconds: Int?
-    public var powerOnBehavior: PowerOnBehavior?
-    public var faultCode: Int?
+    /// When the running countdown flips the switch; nil while none runs.
+    public var countdownEnds: Date?
 
-    /// What the plug does when mains power returns after an outage (`relay_status`).
-    public enum PowerOnBehavior: String, Sendable, Equatable {
-        case off, on, lastState
+    public init(
+        isOn: Bool? = nil, powerWatts: Double? = nil, voltageVolts: Double? = nil,
+        currentAmps: Double? = nil, countdownEnds: Date? = nil
+    ) {
+        self.isOn = isOn
+        self.powerWatts = powerWatts
+        self.voltageVolts = voltageVolts
+        self.currentAmps = currentAmps
+        self.countdownEnds = countdownEnds
+    }
 
-        init?(tuyaValue: String) {
-            switch tuyaValue {
-            case "0", "power_off", "off": self = .off
-            case "1", "power_on", "on": self = .on
-            case "2", "last", "memory": self = .lastState
-            default: return nil
+    public init(status: ShellySwitchStatus) {
+        self.init(
+            isOn: status.output,
+            powerWatts: status.apower,
+            voltageVolts: status.voltage,
+            currentAmps: status.current,
+            countdownEnds: status.timer_started_at.flatMap { start in
+                status.timer_duration.map { Date(timeIntervalSince1970: start + $0) }
             }
-        }
-    }
-
-    /// Typical scales for Tuya metering plugs, used when the specification isn't available.
-    static let defaultScales: [String: (scale: Int, unit: String)] = [
-        "cur_power": (1, "W"),
-        "cur_voltage": (1, "V"),
-        "cur_current": (0, "mA"),
-        "add_ele": (3, "kwh"),
-    ]
-
-    /// Converts a raw integer data point into real units using the spec's scale
-    /// (or `defaultScales` when the spec is missing).
-    static func scaled(_ raw: Int, code: String, specification: TuyaSpecification?) -> (value: Double, unit: String) {
-        let spec = specification?.statusItem(code)?.integerSpec
-        let fallback = defaultScales[code]
-        let scale = spec?.scale ?? fallback?.scale ?? 0
-        let unit = spec?.unit ?? fallback?.unit ?? ""
-        return (Double(raw) / pow(10, Double(scale)), unit)
-    }
-
-    public init(dataPoints: [TuyaDataPoint], specification: TuyaSpecification? = nil) {
-        let values = Dictionary(dataPoints.map { ($0.code, $0.value) }, uniquingKeysWith: { _, last in last })
-
-        func scaled(_ code: String) -> (value: Double, unit: String)? {
-            guard let raw = values[code]?.intValue else { return nil }
-            return Self.scaled(raw, code: code, specification: specification)
-        }
-
-        isOn = values["switch_1"]?.boolValue
-        powerWatts = scaled("cur_power")?.value
-        voltageVolts = scaled("cur_voltage")?.value
-        if let current = scaled("cur_current") {
-            currentAmps = current.unit.lowercased() == "ma" ? current.value / 1000 : current.value
-        }
-        energyKWh = scaled("add_ele")?.value
-        countdownSeconds = values["countdown_1"]?.intValue
-        powerOnBehavior = values["relay_status"]?.stringValue.flatMap(PowerOnBehavior.init(tuyaValue:))
-        faultCode = values["fault"]?.intValue
+        )
     }
 }
 

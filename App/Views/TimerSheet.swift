@@ -1,7 +1,7 @@
 import OhmKit
 import SwiftUI
 
-/// The plug's own countdown (`countdown_1`): when it reaches zero the plug flips its switch.
+/// The plug's own countdown: when it reaches zero the plug flips its switch.
 struct TimerSheet: View {
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
@@ -100,7 +100,7 @@ struct TimerSheet: View {
             Stepper("Adjust by 5 minutes", value: $minutes, in: 5...1440, step: 5)
                 .foregroundStyle(palette.text)
 
-            if !turnsOn {
+            if !turnsOn && model.device.powersPC {
                 Label("Turning the plug off cuts power to the PC.", systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote)
                     .foregroundStyle(.orange)
@@ -111,7 +111,7 @@ struct TimerSheet: View {
             }
 
             Button {
-                if !turnsOn && model.computerState == .running { confirmingCut = true } else { start() }
+                if model.wouldCutRunningPC { confirmingCut = true } else { start() }
             } label: {
                 Text("Start Timer")
                     .font(.system(size: 17, weight: .semibold))

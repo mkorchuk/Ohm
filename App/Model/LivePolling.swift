@@ -4,47 +4,25 @@ import SwiftUI
 import AppKit
 #endif
 
-/// How often live readings poll Tuya. The cloud plan caps API calls (a call every 3 s
-/// used up the trial's quota), so poll gently and only while someone can see the result.
+/// How often live readings ask Home Assistant, which passes each one on to the plug.
+/// Only while someone can see the result.
 enum LivePoll {
     /// A plug's own screen.
-    static let plugScreen: Duration = .seconds(10)
+    static let plugScreen: Duration = .seconds(3)
     /// The home screen's device list. Paused while a plug screen is open on top of it.
-    static let home: Duration = .seconds(30)
+    static let home: Duration = .seconds(10)
     /// A window that's on screen while Ohm isn't the frontmost app (Mac).
-    static let notFrontmost: Duration = .seconds(120)
-    /// How often to look again once the call budget has stopped automatic polling.
-    static let budgetRecheck: Duration = .seconds(900)
+    static let notFrontmost: Duration = .seconds(30)
 }
 
 /// Calls `poll` every `interval` until the task is cancelled. `poll` returns its error,
 /// or nil on success; failures stretch the wait (see `PollBackoff`).
-///
-/// `stretch` is the call budget's pacing (`AppModel.pollingStretch`): it multiplies the
-/// wait, and nil skips polls (checking again every `budgetRecheck`). The first poll
-/// always runs, so a screen someone just opened still shows fresh data.
-func pollLoop(
-    every interval: Duration,
-    waitFirst: Bool = false,
-    stretch: () -> Double? = { 1 },
-    _ poll: () async -> Error?
-) async {
-    var mayPoll = true
-    if waitFirst {
-        try? await Task.sleep(for: interval)
-        mayPoll = stretch() != nil
-    }
+func pollLoop(every interval: Duration, waitFirst: Bool = false, _ poll: () async -> Error?) async {
+    if waitFirst { try? await Task.sleep(for: interval) }
     var failures = 0
-    var delay = interval
     while !Task.isCancelled {
-        if mayPoll {
-            let error = await poll()
-            failures = error == nil ? 0 : failures + 1
-            delay = PollBackoff.delay(base: interval, error: error, failures: failures)
-        }
-        let factor = stretch()
-        mayPoll = factor != nil
-        try? await Task.sleep(for: factor.map { delay * $0 } ?? LivePoll.budgetRecheck)
+        failures = await poll() == nil ? 0 : failures + 1
+        try? await Task.sleep(for: PollBackoff.delay(base: interval, failures: failures))
     }
 }
 
@@ -69,7 +47,6 @@ private struct LivePolling<ID: Equatable>: ViewModifier {
     let poll: () async -> Error?
 
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(AppModel.self) private var app
     @State private var isFrontmost = LivePolling.appIsActive
     @State private var hasPolled = false
 
@@ -86,7 +63,7 @@ private struct LivePolling<ID: Equatable>: ViewModifier {
             .task(id: Key(id: id, running: running, frontmost: frontmost)) {
                 guard running else { return }
                 // Coming to the front refreshes at once; dropping back just slows down.
-                await pollLoop(every: frontmost ? interval : LivePoll.notFrontmost, waitFirst: !frontmost && hasPolled, stretch: app.pollingStretch) {
+                await pollLoop(every: frontmost ? interval : LivePoll.notFrontmost, waitFirst: !frontmost && hasPolled) {
                     hasPolled = true
                     return await poll()
                 }

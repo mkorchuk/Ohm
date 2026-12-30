@@ -13,18 +13,6 @@ import Testing
     let midnight = Date(timeIntervalSince1970: 1_796_947_200)
 
     func at(_ hour: Int, _ minute: Int = 0) -> Date { midnight.addingTimeInterval(TimeInterval(hour * 3600 + minute * 60)) }
-    func ms(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970 * 1000) }
-
-    @Test func readsScaledPowerAndEnergyFromLogs() {
-        let history = UsageHistory(logs: [
-            TuyaReportLog(code: "cur_power", eventTime: ms(at(1)), value: .string("955")),
-            TuyaReportLog(code: "add_ele", eventTime: ms(at(1, 5)), value: .string("57")),
-            TuyaReportLog(code: "cur_voltage", eventTime: ms(at(1)), value: .string("2352")),
-            TuyaReportLog(code: "cur_power", eventTime: ms(at(0, 30)), value: .int(1244)),
-        ])
-        #expect(history.power == [PowerSample(date: at(0, 30), watts: 124.4), PowerSample(date: at(1), watts: 95.5)])
-        #expect(history.energy == [EnergySample(date: at(1, 5), kWh: 0.057)])
-    }
 
     @Test func mergeDeduplicatesByDateAndKeepsOrder() {
         var history = UsageHistory(power: [PowerSample(date: at(2), watts: 10), PowerSample(date: at(1), watts: 5)])
@@ -148,34 +136,5 @@ import Testing
         let samples = [PowerSample(date: at(1), watts: 10), PowerSample(date: at(2), watts: 20)]
         #expect(samples.nearest(to: at(1, 20)) == samples[0])
         #expect(samples.nearest(to: at(1, 40)) == samples[1])
-    }
-}
-
-@Suite struct ReportLogClientTests {
-    let path = "/v2.0/cloud/thing/\(Fixtures.deviceID)/report-logs"
-
-    @Test func pagesThroughLogsOldestFirst() async throws {
-        let page1 = #"{"success":true,"t":1,"result":{"has_more":true,"last_row_key":"ABC","logs":[{"code":"cur_power","event_time":3000,"value":"10"},{"code":"cur_power","event_time":2000,"value":"20"}]}}"#
-        let page2 = #"{"success":true,"t":1,"result":{"has_more":false,"logs":[{"code":"cur_power","event_time":1000,"value":"30"}]}}"#
-        let transport = MockTransport(json: ["/v1.0/token": [Fixtures.token()], path: [page1, page2]])
-        let logs = try await Fixtures.makeClient(transport).reportLogs(
-            deviceID: Fixtures.deviceID, code: "cur_power",
-            from: Date(timeIntervalSince1970: 0), to: Date(timeIntervalSince1970: 10)
-        )
-        #expect(logs.map(\.eventTime) == [1000, 2000, 3000])
-
-        let requests = await transport.requests.filter { $0.url?.path == path }
-        #expect(requests.count == 2)
-        #expect(requests[0].url?.query == "codes=cur_power&end_time=10000&size=100&start_time=0")
-        #expect(requests[1].url?.query == "codes=cur_power&end_time=10000&last_row_key=ABC&size=100&start_time=0")
-    }
-
-    @Test func stopsAtMaxPages() async throws {
-        let endless = #"{"success":true,"t":1,"result":{"has_more":true,"last_row_key":"K","logs":[{"code":"add_ele","event_time":1,"value":"1"}]}}"#
-        let transport = MockTransport(json: ["/v1.0/token": [Fixtures.token()], path: [endless]])
-        _ = try await Fixtures.makeClient(transport).reportLogs(
-            deviceID: Fixtures.deviceID, code: "add_ele", from: Date(), to: Date(), maxPages: 3
-        )
-        #expect(await transport.requests.filter { $0.url?.path == path }.count == 3)
     }
 }

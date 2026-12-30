@@ -10,9 +10,9 @@ public enum Weekday: Int, CaseIterable, Sendable, Hashable, Comparable, Codable 
 }
 
 /// A plug schedule as the app thinks of it: "turn on/off at 08:30 on weekdays".
-/// Backed by a Tuya cloud timer whose only function is the switch.
+/// It's stored on the plug, which runs it by itself.
 public struct PlugSchedule: Sendable, Equatable, Identifiable {
-    /// Tuya's timer ID; nil until the schedule is added.
+    /// The plug's ID for it; nil until the schedule is added.
     public var timerID: String?
     public var hour: Int
     public var minute: Int
@@ -47,48 +47,7 @@ public struct PlugSchedule: Sendable, Equatable, Identifiable {
         self.oneOffDate = oneOffDate
     }
 
-    /// Reads a Tuya timer. Returns nil for timers that do something other than
-    /// set the switch (made elsewhere, e.g. in Smart Life), so the app leaves them alone.
-    public init?(timer: TuyaTimer, switchCode: String = "switch_1") {
-        guard timer.functions.count == 1,
-              let function = timer.functions.first, function.code == switchCode,
-              let turnOn = function.value.boolValue,
-              let (hour, minute) = Self.parseTime(timer.time)
-        else { return nil }
-        let loops = Array(timer.loops ?? "0000000")
-        let weekdays = Set(Weekday.allCases.filter { $0.rawValue < loops.count && loops[$0.rawValue] == "1" })
-        let date = timer.date.flatMap { $0.allSatisfy { $0 == "0" } ? nil : $0 }
-        self.init(
-            timerID: timer.timerId,
-            hour: hour,
-            minute: minute,
-            weekdays: weekdays,
-            turnOn: turnOn,
-            isEnabled: timer.enable ?? true,
-            timeZoneID: timer.timezoneId.isEmpty ? TimeZone.current.identifier : timer.timezoneId,
-            oneOffDate: weekdays.isEmpty ? date : nil
-        )
-    }
-
     public var time: String { String(format: "%02d:%02d", hour, minute) }
-
-    public var loops: String {
-        String(Weekday.allCases.map { weekdays.contains($0) ? "1" : "0" })
-    }
-
-    /// The Tuya timer to send. A one-off schedule needs a date: the stored one,
-    /// or the next time `hh:mm` comes round after `now`.
-    public func tuyaTimer(switchCode: String = "switch_1", now: Date = Date()) -> TuyaTimer {
-        TuyaTimer(
-            timerId: timerID,
-            aliasName: turnOn ? "Ohm: on" : "Ohm: off",
-            time: time,
-            timezoneId: timeZoneID,
-            date: repeats ? nil : (oneOffDate ?? nextOccurrenceDate(after: now)),
-            loops: loops,
-            functions: [TuyaCommand(code: switchCode, value: .bool(turnOn))]
-        )
-    }
 
     func nextOccurrenceDate(after now: Date) -> String {
         var calendar = Calendar(identifier: .gregorian)

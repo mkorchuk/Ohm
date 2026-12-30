@@ -338,7 +338,7 @@ struct UsageView: View {
             ProgressView().frame(maxWidth: .infinity)
         default:
             if let first = [usage.history.energy.first?.date, usage.history.power.first?.date].compactMap({ $0 }).min() {
-                Text("History from \(first.formatted(date: .abbreviated, time: .shortened)). Tuya keeps reports for a limited time, so Ohm saves them on this device.")
+                Text("History from \(first.formatted(date: .abbreviated, time: .shortened)).")
                     .font(.footnote)
                     .foregroundStyle(palette.secondary)
             }

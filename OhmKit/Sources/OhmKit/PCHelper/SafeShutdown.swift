@@ -200,12 +200,5 @@ public enum SafeShutdown {
         }
     }
 
-    static func describe(_ error: Error) -> String {
-        switch error {
-        case TuyaError.api(let code, let message): "Tuya error \(code): \(message)"
-        case TuyaError.http(let status): "HTTP \(status)"
-        case TuyaError.commandRejected: "The plug rejected the command."
-        default: error.localizedDescription
-        }
-    }
+    static func describe(_ error: Error) -> String { error.localizedDescription }
 }

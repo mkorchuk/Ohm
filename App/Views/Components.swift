@@ -140,12 +140,16 @@ struct StatusPill: View {
     @Environment(\.palette) private var palette
     let state: ComputerPowerState
     let isOnline: Bool
+    /// Other plugs just say "On".
+    let powersPC: Bool
 
     var body: some View {
         let (text, foreground, background): (String, Color, Color) =
             if !isOnline { ("Offline", palette.secondary, palette.muted) }
             else {
                 switch state {
+                case .running where !powersPC, .standby where !powersPC:
+                    ("On", palette.success, palette.successSoft)
                 case .running: ("PC running", palette.success, palette.successSoft)
                 case .standby: ("Plug on · PC off", palette.text, palette.muted)
                 case .unpowered: ("Off", palette.secondary, palette.muted)
@@ -184,10 +188,15 @@ struct CircleIconButton: View {
     }
 }
 
-extension ComputerPowerState {
-    func summary(watts: Double?) -> String {
-        let w = watts.map { "\($0.formatted(.number.precision(.fractionLength(0)))) W" }
-        switch self {
+extension PlugReading {
+    /// "Running · 92 W" for a PC's plug, "On · 92 W" for others.
+    func summary(powersPC: Bool) -> String {
+        let w = powerWatts.map { "\($0.formatted(.number.precision(.fractionLength(0)))) W" }
+        let state = ComputerPowerState(reading: self)
+        if !powersPC, state == .running || state == .standby {
+            return ["On", w].compactMap { $0 }.joined(separator: " · ")
+        }
+        switch state {
         case .running: return ["Running", w].compactMap { $0 }.joined(separator: " · ")
         case .standby: return ["Plug on · PC off", w].compactMap { $0 }.joined(separator: " · ")
         case .unpowered: return "Off"

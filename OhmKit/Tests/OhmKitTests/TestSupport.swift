@@ -24,7 +24,7 @@ actor MockTransport: HTTPTransport {
         requests.append(request)
         let path = request.url!.path
         guard var queue = routes[path], let reply = queue.first else {
-            throw URLError(.unsupportedURL, userInfo: [NSURLErrorFailingURLStringErrorKey: path])
+            throw URLError(.unsupportedURL, userInfo: [NSURLErrorFailingURLErrorKey: request.url!])
         }
         if queue.count > 1 { queue.removeFirst() }
         routes[path] = queue
@@ -44,51 +44,39 @@ final class TestClock: Sendable {
 }
 
 enum Fixtures {
+    /// Made up. Never use the real plug's address or Home Assistant's IDs for it.
     static let deviceID = "ohmtestdevice000000000"
-    static let credentials = TuyaCredentials(
-        accessID: "testClient",
-        accessSecret: "testSecret",
-        baseURL: URL(string: "https://openapi.tuyaeu.com")!
-    )
-    /// 2023-11-14T22:13:20Z → t = 1700000000000
+    static let mac = "AABBCC001122"
+    static let config = HomeAssistantConfig(address: "https://ha.example.ts.net", token: "testToken")!
     static let start = Date(timeIntervalSince1970: 1_700_000_000)
 
-    static func token(_ access: String = "tok123", refresh: String = "ref123", expire: Int = 7200) -> String {
-        #"{"success":true,"t":1,"result":{"access_token":"\#(access)","expire_time":\#(expire),"refresh_token":"\#(refresh)","uid":"u1"}}"#
+    static let commandPath = "/api/services/shelly/command"
+    static let statisticsPath = "/api/services/recorder/get_statistics"
+
+    static func client(_ transport: MockTransport) -> HomeAssistantClient {
+        HomeAssistantClient(config: config, transport: transport)
     }
 
-    /// Real status payload from the PC plug (2026-12-11).
-    static let status = """
-    {"result":[{"code":"switch_1","value":true},{"code":"countdown_1","value":0},{"code":"add_ele","value":53},
-    {"code":"cur_current","value":524},{"code":"cur_power","value":1065},{"code":"cur_voltage","value":2352},
-    {"code":"test_bit","value":1},{"code":"fault","value":0},{"code":"relay_status","value":"2"},
-    {"code":"random_time","value":""},{"code":"cycle_time","value":""}],
-    "success":true,"t":1797026560358,"tid":"954c42f8f5ae11f18a22ce3b54eff6e3"}
-    """
-
-    /// Typical spec for a Tuya metering socket (category `cz`).
-    static let specification = #"""
-    {"success":true,"t":1,"result":{"category":"cz",
-    "functions":[{"code":"switch_1","type":"Boolean","values":"{}"},
-                 {"code":"countdown_1","type":"Integer","values":"{\"unit\":\"s\",\"min\":0,\"max\":86400,\"scale\":0,\"step\":1}"}],
-    "status":[{"code":"switch_1","type":"Boolean","values":"{}"},
-              {"code":"cur_power","type":"Integer","values":"{\"unit\":\"W\",\"min\":0,\"max\":99999,\"scale\":1,\"step\":1}"},
-              {"code":"cur_voltage","type":"Integer","values":"{\"unit\":\"V\",\"min\":0,\"max\":5000,\"scale\":1,\"step\":1}"},
-              {"code":"cur_current","type":"Integer","values":"{\"unit\":\"mA\",\"min\":0,\"max\":30000,\"scale\":0,\"step\":1}"},
-              {"code":"add_ele","type":"Integer","values":"{\"unit\":\"kwh\",\"min\":0,\"max\":50000,\"scale\":3,\"step\":100}"}]}}
-    """#
-
-    static func makeClient(_ transport: MockTransport, clock: TestClock = TestClock(start)) -> TuyaClient {
-        TuyaClient(credentials: credentials, transport: transport, now: { clock.now() }, nonce: { "abc123" })
+    static func plug(_ transport: MockTransport) -> ShellyPlug {
+        ShellyPlug(client: client(transport), deviceID: deviceID)
     }
 
-    static func decodeStatus() throws -> [TuyaDataPoint] {
-        struct Envelope: Decodable { var result: [TuyaDataPoint] }
-        return try JSONDecoder().decode(Envelope.self, from: Data(status.utf8)).result
+    /// Home Assistant's wrapper around a plug's (or an action's) answer.
+    static func answer(_ json: String) -> String {
+        #"{"changed_states":[],"service_response":\#(json)}"#
     }
 
-    static func decodeSpecification() throws -> TuyaSpecification {
-        struct Envelope: Decodable { var result: TuyaSpecification }
-        return try JSONDecoder().decode(Envelope.self, from: Data(specification.utf8)).result
+    /// `Switch.GetStatus`, with the fields and layout of the real plug (firmware 2.2.2).
+    static func status(on: Bool = true, watts: Double = 106.5, timer: (start: Int, duration: Int)? = nil) -> String {
+        let timer = timer.map { #""timer_started_at":\#($0.start),"timer_duration":\#($0.duration),"timer_type":"toggle_after","# } ?? ""
+        return answer("""
+        {"id":0,"source":"WS_in","tag":null,"output":\(on),"apower":\(watts),\(timer)"voltage":235.2,"freq":50.1,"current":0.524,\
+        "aenergy":{"total":1.644,"by_minute":[205.56,411.12,205.56],"minute_ts":1700000000},"temperature":{"tC":47.4,"tF":117.4}}
+        """)
     }
+}
+
+extension URLRequest {
+    /// The JSON body, for checking what was sent.
+    var json: JSONValue? { httpBody.flatMap { try? JSONDecoder().decode(JSONValue.self, from: $0) } }
 }

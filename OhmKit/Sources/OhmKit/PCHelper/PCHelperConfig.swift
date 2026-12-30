@@ -8,20 +8,14 @@ public struct PCHelperConfig: Codable, Sendable, Hashable {
 
     /// Accepts only a plain `https` address (no path or query) and a token without spaces.
     public init?(url: URL, token: String) {
-        let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard Self.isValidAddress(url), !token.isEmpty, !token.contains(where: \.isWhitespace) else { return nil }
-        var normalized = url.absoluteString
-        while normalized.hasSuffix("/") { normalized.removeLast() }
-        guard let clean = URL(string: normalized) else { return nil }
-        self.url = clean
+        guard let url = ServiceAddress.normalized(url), let token = ServiceAddress.cleanToken(token) else { return nil }
+        self.url = url
         self.token = token
     }
 
     /// From typed text: trims whitespace and adds `https://` when the scheme is missing.
     public init?(address: String, token: String) {
-        var text = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !text.contains("://") { text = "https://" + text }
-        guard let url = URL(string: text) else { return nil }
+        guard let url = ServiceAddress.parse(address) else { return nil }
         self.init(url: url, token: token)
     }
 
@@ -39,15 +33,6 @@ public struct PCHelperConfig: Codable, Sendable, Hashable {
 
     public static let pairingScheme = "ohm"
     public static let pairingHost = "pair-helper"
-
-    static func isValidAddress(_ url: URL) -> Bool {
-        guard url.scheme?.lowercased() == "https",
-              let host = url.host(), !host.isEmpty,
-              url.query() == nil, url.fragment() == nil,
-              url.user() == nil
-        else { return false }
-        return url.path().isEmpty || url.path() == "/"
-    }
 
     public var host: String { url.host() ?? url.absoluteString }
 }

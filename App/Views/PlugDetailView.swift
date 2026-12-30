@@ -8,6 +8,7 @@ struct PlugDetailView: View {
     @State private var confirmingCut = false
     @State private var confirmingShutdown = false
     @State private var showingTimer = false
+    @State private var showingEdit = false
     @State private var showingBIOSNote = false
     @State private var helperReach: HelperReach = .unknown
     @AppStorage("pcHelper.biosNoteShown") private var biosNoteShown = false
@@ -75,7 +76,7 @@ struct PlugDetailView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    if device.capabilities.isSuperset(of: [.switchable, .metering]) {
+                    if device.powersPC, device.capabilities.isSuperset(of: [.switchable, .metering]) {
                         NavigationLink {
                             PCHelperView(device: device)
                         } label: {
@@ -83,6 +84,10 @@ struct PlugDetailView: View {
                         }
                         .buttonStyle(.plain)
                     }
+                    Button { showingEdit = true } label: {
+                        row(title: "Name and type", detail: nil, systemImage: "pencil")
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 if let error = model.lastError {
@@ -105,7 +110,7 @@ struct PlugDetailView: View {
         .safeAreaInset(edge: .bottom) {
             if model.device.capabilities.contains(.switchable) {
                 PowerCapsule(isOn: isOn, isBusy: model.isSending || model.reading == nil || shuttingDown) {
-                    if isOn && model.computerState == .running {
+                    if model.wouldCutRunningPC {
                         if canShutDown { confirmingShutdown = true } else { confirmingCut = true }
                     } else {
                         let turningOn = !isOn
@@ -125,11 +130,19 @@ struct PlugDetailView: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                StatusPill(state: model.computerState, isOnline: model.device.isOnline)
+                StatusPill(state: model.computerState, isOnline: model.isOnline, powersPC: device.powersPC)
             }
             .sharedBackgroundVisibility(.hidden)
         }
-        .livePolling(every: LivePoll.plugScreen, id: model.device.id) { await model.poll() }
+        .livePolling(every: LivePoll.plugScreen, id: model.device.id) {
+            let error = await model.refresh()
+            // Keep the home screen and menu bar in step with what this screen just saw.
+            if let reading = model.reading { app.note(reading, for: device) } else if let error { app.note(error, for: device) }
+            return error
+        }
+        .onChange(of: app.device(device.id)) { _, edited in
+            if let edited { model.device = edited }
+        }
         .task { await model.loadSchedules() }
         .task { await usage?.refreshIfNeeded() }
         .task(id: app.helper(for: device)) { await checkHelper() }
@@ -139,6 +152,7 @@ struct PlugDetailView: View {
         }
         .animation(.snappy, value: shutdownStep)
         .sheet(isPresented: $showingTimer) { TimerSheet(model: model).macSheetSize(height: 480) }
+        .sheet(isPresented: $showingEdit) { EditPlugSheet(device: device).macSheetSize(height: 320) }
         .refreshable { await model.refresh() }
         .confirmationDialog("The PC is still running", isPresented: $confirmingShutdown, titleVisibility: .visible) {
             Button("Shut Down PC") { app.turnPCOff(device) }
@@ -193,7 +207,6 @@ struct PlugDetailView: View {
     private var schedulesText: String {
         switch model.schedulesState {
         case .loading: "…"
-        case .notSubscribed: "Set up"
         case .failed: "Retry"
         case .loaded:
             switch model.schedules.filter(\.isEnabled).count {

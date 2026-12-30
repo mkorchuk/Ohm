@@ -24,7 +24,7 @@ private actor Scenario {
         let read = reads.count > 1 ? reads.removeFirst() : reads[0]
         switch read {
         case .reading(let reading): return reading
-        case .error: throw TuyaError.http(status: 500)
+        case .error: throw HomeAssistantError.http(status: 500, message: nil)
         }
     }
 
@@ -75,7 +75,7 @@ private actor Scenario {
 }
 
 private func plug(on: Bool = true, watts: Double?) -> Scenario.Read {
-    var reading = PlugReading(dataPoints: [])
+    var reading = PlugReading()
     reading.isOn = on
     reading.powerWatts = watts
     return .reading(reading)
@@ -210,8 +210,8 @@ private func plug(on: Bool = true, watts: Double?) -> Scenario.Read {
 
     @Test func failedCutIsReported() async {
         let s = Scenario([plug(watts: 2)])
-        await s.set(cutError: TuyaError.commandRejected)
-        #expect(await s.run() == .failed(.cutFailed("The plug rejected the command.")))
+        await s.set(cutError: HomeAssistantError.plug("refused"))
+        #expect(await s.run() == .failed(.cutFailed("The plug didn't do that: refused")))
     }
 
     @Test func cancellingNeverCuts() async {

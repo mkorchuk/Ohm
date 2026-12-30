@@ -2,7 +2,7 @@ import Foundation
 import OhmKit
 import Security
 
-/// Where the app's Tuya credentials (or a PC helper link) came from.
+/// Where the Home Assistant connection (or a PC helper link) came from.
 enum CredentialSource: Equatable {
     case keychain
     /// Debug builds only: `DevSecrets.json`, copied from the git-ignored `Secrets.local.json`.
@@ -13,8 +13,8 @@ enum CredentialSource: Equatable {
 /// One JSON value in the Keychain, iCloud-synced when the entitlement allows it,
 /// so the iPhone and the Mac share it.
 struct KeychainItem<Value: Codable> {
-    static var service: String { "com.maxkorchuk.ohm.tuya" }
     let account: String
+    var service = "com.maxkorchuk.ohm"
 
     func load() -> Value? {
         for synchronizable in [true, false] {
@@ -54,7 +54,7 @@ struct KeychainItem<Value: Codable> {
     private func baseQuery(synchronizable: Bool) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Self.service,
+            kSecAttrService as String: service,
             kSecAttrAccount as String: account,
             kSecAttrSynchronizable as String: synchronizable ? kCFBooleanTrue! : kCFBooleanFalse!,
             kSecUseDataProtectionKeychain as String: true,
@@ -62,21 +62,18 @@ struct KeychainItem<Value: Codable> {
     }
 }
 
-/// Tuya credentials in the Keychain.
-enum CredentialStore {
-    private static let item = KeychainItem<TuyaCredentials>(account: "credentials")
+/// Home Assistant's address and access token in the Keychain.
+enum HomeAssistantStore {
+    private static let item = KeychainItem<HomeAssistantConfig>(account: "homeAssistant")
 
-    static func load() -> TuyaCredentials? { item.load() }
-    static func save(_ credentials: TuyaCredentials) throws { try item.save(credentials) }
+    static func load() -> HomeAssistantConfig? { item.load() }
+    static func save(_ config: HomeAssistantConfig) throws { try item.save(config) }
     static func delete() { item.delete() }
 
-    /// Debug builds only: credentials bundled from `Secrets.local.json`.
-    static func loadDevSecrets() -> TuyaCredentials? {
-        guard let secrets = DevSecrets.load(),
-              !secrets.accessId.isEmpty, !secrets.accessSecret.isEmpty,
-              let baseURL = URL(string: secrets.baseURL)
-        else { return nil }
-        return TuyaCredentials(accessID: secrets.accessId, accessSecret: secrets.accessSecret, baseURL: baseURL)
+    /// Debug builds only: `haURL` + `haToken` from `Secrets.local.json`.
+    static func loadDevConfig() -> HomeAssistantConfig? {
+        guard let secrets = DevSecrets.load(), let address = secrets.haURL, let token = secrets.haToken else { return nil }
+        return HomeAssistantConfig(address: address, token: token)
     }
 }
 
@@ -97,15 +94,15 @@ enum PCHelperStore {
               let address = secrets.pcHelperURL, let token = secrets.pcHelperToken,
               let config = PCHelperConfig(address: address, token: token)
         else { return nil }
-        return (deviceID, config)
+        return (deviceID.lowercased(), config)
     }
 }
 
 /// `DevSecrets.json`: the git-ignored `Secrets.local.json`, bundled into Debug builds only.
 private struct DevSecrets: Decodable {
-    var accessId: String
-    var accessSecret: String
-    var baseURL: String
+    var haURL: String?
+    var haToken: String?
+    /// The hardware address of the plug that powers the PC.
     var deviceId: String?
     var pcHelperURL: String?
     var pcHelperToken: String?

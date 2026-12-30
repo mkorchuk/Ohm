@@ -13,6 +13,7 @@ struct HomeView: View {
     @State private var showingSetup = false
     @State private var themeButtonCenter: CGPoint?
     @State private var pendingCut: SmartDevice?
+    @State private var editing: SmartDevice?
     @State private var busyDevice: String?
     @State private var powerError: String?
     /// Plug screens pushed on the stack; the list stops polling while one covers it.
@@ -34,7 +35,7 @@ struct HomeView: View {
             #endif
             .navigationDestination(for: SmartDevice.self) { device in
                 if let client = model.client {
-                    PlugDetailView(model: PlugModel(device: device, client: client))
+                    PlugDetailView(model: PlugModel(device: model.device(device.id) ?? device, client: client))
                 }
             }
             .livePolling(every: LivePoll.home, id: model.devices.map(\.id), isPaused: !path.isEmpty) {
@@ -48,9 +49,12 @@ struct HomeView: View {
                 SettingsView().macSheetSize(height: 620).preferredColorScheme(theme.appearance.colorScheme ?? scheme)
             }
             .sheet(isPresented: $showingSetup) {
-                NavigationStack { TuyaSetupView(showsCancel: true) }
+                NavigationStack { HomeAssistantSetupView(showsCancel: true) }
                     .macSheetSize(height: 620)
                     .preferredColorScheme(theme.appearance.colorScheme ?? scheme)
+            }
+            .sheet(item: $editing) { device in
+                EditPlugSheet(device: device).macSheetSize(height: 320).preferredColorScheme(theme.appearance.colorScheme ?? scheme)
             }
             .confirmationDialog(
                 "The PC is still running",
@@ -116,16 +120,16 @@ struct HomeView: View {
     @ViewBuilder private var content: some View {
         if !model.isConfigured {
             EmptyStateView(
-                symbol: "key.horizontal",
-                title: "Connect Tuya",
-                message: "Add your Tuya Access ID and Secret to reach your devices.",
+                symbol: "house.fill",
+                title: "Connect Home Assistant",
+                message: "Ohm reaches your plugs through Home Assistant at home.",
                 actionTitle: "Set Up"
             ) { showingSetup = true }
         } else if model.devices.isEmpty {
             EmptyStateView(
                 symbol: "powerplug.fill",
                 title: "No devices yet",
-                message: "Add a device from your Smart Life account.",
+                message: "Add a plug from Home Assistant.",
                 actionTitle: "Add Device"
             ) { showingAdd = true }
         } else {
@@ -141,13 +145,13 @@ struct HomeView: View {
             ForEach(model.devices) { device in
                 DeviceRow(
                     device: device,
+                    isOnline: model.isOnline(device),
                     reading: model.readings[device.id],
                     shutdown: model.shutdowns[device.id],
                     isBusy: busyDevice == device.id || model.isShuttingDown(device),
                     onToggle: { toggle(device) },
-                    onRemove: {
-                        if let index = model.devices.firstIndex(of: device) { model.removeDevices(at: [index]) }
-                    }
+                    onEdit: { editing = device },
+                    onRemove: { model.remove(device) }
                 )
             }
 
@@ -163,7 +167,7 @@ struct HomeView: View {
 
     private func toggle(_ device: SmartDevice) {
         guard let reading = model.readings[device.id], let isOn = reading.isOn else { return }
-        if isOn && ComputerPowerState(reading: reading) == .running {
+        if device.wouldCutRunningPC(reading) {
             pendingCut = device
         } else {
             Task { await setPower(!isOn, for: device) }
@@ -177,7 +181,7 @@ struct HomeView: View {
             try await model.setPower(isOn, for: device)
             powerError = nil
         } catch {
-            powerError = PlugModel.describe(error)
+            powerError = error.localizedDescription
         }
     }
 }
@@ -185,10 +189,12 @@ struct HomeView: View {
 private struct DeviceRow: View {
     @Environment(\.palette) private var palette
     let device: SmartDevice
+    let isOnline: Bool
     let reading: PlugReading?
     let shutdown: SafeShutdown.Step?
     let isBusy: Bool
     let onToggle: () -> Void
+    let onEdit: () -> Void
     let onRemove: () -> Void
 
     var body: some View {
@@ -222,15 +228,16 @@ private struct DeviceRow: View {
             }
         }
         .contextMenu {
+            Button("Edit…", systemImage: "pencil", action: onEdit)
             Button("Remove", systemImage: "trash", role: .destructive, action: onRemove)
         }
     }
 
     private var subtitle: String {
-        guard device.isOnline else { return "Offline" }
+        guard isOnline else { return "Offline" }
         if let shutdown { return shutdown.shortText }
         guard let reading else { return "Connecting…" }
-        return ComputerPowerState(reading: reading).summary(watts: reading.powerWatts)
+        return reading.summary(powersPC: device.powersPC)
     }
 }
 
