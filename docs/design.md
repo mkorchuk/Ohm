@@ -112,7 +112,7 @@ Setup: [setup/03-pc-helper-and-tailscale.md](setup/03-pc-helper-and-tailscale.md
 - **Turn PC on:** the app switches the plug on. For the PC to start on its own, its BIOS must have **Restore on AC power loss = Power On**. The PC Helper screen explains this, and the app shows it once after the first "on" with a helper linked.
 - **Pairing:** the tray shows a QR code for `ohm://pair-helper?url=…&token=…`. Ohm opens it and asks which plug powers the PC. Links are stored per plug in the synced Keychain.
 
-## Planned: without Smart Life and Tuya (approved 2026-12-20, revised 2026-12-23, not built)
+## Planned: without Smart Life and Tuya (approved 2026-12-20, revised 2026-12-23, hardware running since 2026-12-30, app not built)
 
 The rest of this document describes Ohm as it is now. The approved next step is to drop the Tuya cloud:
 

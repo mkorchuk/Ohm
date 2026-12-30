@@ -1,6 +1,6 @@
 # Ohm without Smart Life and the Tuya cloud: plan
 
-_Approved 2026-12-20, revised 2026-12-23 (the mini PC is now a 7060, already bought). Status: **not built**. Nothing here has been tested on hardware; it rests on documentation and user reports. Start with phase 0._
+_Approved 2026-12-20, revised 2026-12-23 (the mini PC is now a 7060, already bought). Status: **phase 0 in progress**; no app code yet. Since 2026-12-30 the mini PC, Home Assistant, Tailscale, backups and the plug (with a lamp) are running. The open checks are listed in [the setup guide](setup/04-mini-pc-home-assistant.md#8-checks-before-any-app-work). The rest of this plan still relies on documentation and user reports._
 
 **What changed on 2026-12-23:** a mini PC running Home Assistant replaces the MikroTik with a USB stick, and Tailscale stays instead of WireGuard. The plug is the same model, and it's ordered.
 
@@ -67,7 +67,8 @@ Proxmox runs several separate systems on one machine, so later additions (file s
 - **One service, one container or VM.** Nothing extra goes inside the Home Assistant VM or on Proxmox itself. Each can then be updated, restarted, backed up or deleted alone.
 - **Home Assistant comes first.** It starts first after a power cut, and the others get memory and CPU limits.
 - **Memory is the main limit.** Proxmox needs about 2 GB and Home Assistant 4 GB, so 16 GB leaves about 10 GB. The 7060 Micro officially takes up to 32 GB in 2 slots.
-- **Storage is the next limit.** After Proxmox and a 64 GB disk for Home Assistant, roughly 90 GB of the 256 GB SSD is left. There is one M.2 slot and one 2.5-inch bay, so a second drive fits.
+- **Storage is the next limit.** After Proxmox and a 64 GB disk for Home Assistant, about 75 GB of the 256 GB SSD is left. The SSD is in the M.2 slot and the 2.5-inch bay is free, so a second drive fits.
+- **The SSD that came with it is worn out** (it fails its own health check) and must be replaced before the PC moves to the new plug.
 - **Restarting or breaking Proxmox stops everything,** Ohm included, so don't experiment on it.
 
 None of these services are part of this plan; it only leaves room for them.
@@ -165,7 +166,7 @@ None of these are built in this plan; phase 2 makes room for them.
 - **The access token is powerful.** `shelly.command`, statistics and device setup all need an administrator token, which can control all of Home Assistant. Use a separate "Ohm" user, so it can be revoked on its own.
 - **Tailscale must be on,** even at home.
 - **More to maintain:** Proxmox, Home Assistant, Tailscale and the plug's firmware. Read Home Assistant's Shelly notes before updating.
-- **Password problems on firmware 2.x.** Users reported failed logins between Home Assistant and password-protected Shelly plugs. Later versions fixed some of them; phase 0 checks this.
+- **Password problems on firmware 2.x.** Users reported failed logins between Home Assistant and password-protected Shelly plugs. Later versions fixed some of them; phase 0 checks this. It works with plug firmware 2.2.2 and Home Assistant 2026.12.4.
 - **Power use:** a reviewer expected 9-12 W idle for a 7060 Micro with a 35 W processor like this one, roughly 80-105 kWh a year. That's an estimate: the version they measured, with a 65 W processor, used just over 18 W.
 - Shelly is still a vendor: a takeover bid was reported in September 2026. Update firmware deliberately.
 
