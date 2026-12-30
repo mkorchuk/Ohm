@@ -16,9 +16,13 @@ extension SafeShutdown.Step {
         case .finished(.poweredOff): "PC shut down · plug off"
         case .finished(.alreadyOff): "Plug off"
         case .finished(.failed(.cancelled)): "Stopped waiting · plug on"
+        case .finished(.failed(.cutFailed)): "PC off · couldn't switch the plug off"
         case .finished(.failed): "Shutdown failed · plug on"
         }
     }
+
+    /// Once the plug is being switched off, stopping can't take it back.
+    var canStop: Bool { !isFinished && stage < 3 }
 
     /// 0…3 for the progress card's checklist.
     fileprivate var stage: Int {
@@ -83,7 +87,7 @@ struct ShutdownProgressCard: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(palette.accent)
                             .buttonStyle(.plain)
-                    } else if step.stage < 3 {
+                    } else if step.canStop {
                         Button("Stop", action: onCancel)
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(palette.secondary)

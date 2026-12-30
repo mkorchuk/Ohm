@@ -6,8 +6,15 @@ import OhmKit
 @Observable
 final class PlugModel {
     /// Kept up to date by the screen when the plug is renamed or edited.
-    var device: SmartDevice
-    private let plug: ShellyPlug
+    var device: SmartDevice {
+        didSet {
+            guard device.homeAssistantID != oldValue.homeAssistantID else { return }
+            plug = ShellyPlug(client: client, deviceID: device.homeAssistantID)
+            scheduleStore = PlugScheduleStore(plug: plug)
+        }
+    }
+    private let client: HomeAssistantClient
+    private var plug: ShellyPlug
 
     private(set) var reading: PlugReading?
     private(set) var isOnline = true
@@ -31,7 +38,7 @@ final class PlugModel {
     private(set) var busySchedules: Set<Int> = []
     /// The zone schedule times are in; nil until the plug reports one.
     private(set) var plugTimeZone: TimeZone?
-    private let scheduleStore: PlugScheduleStore
+    private var scheduleStore: PlugScheduleStore
     /// Goes up when a change starts and ends, so a list read in between isn't used.
     private var scheduleChanges = 0
 
@@ -52,6 +59,7 @@ final class PlugModel {
 
     init(device: SmartDevice, client: HomeAssistantClient) {
         self.device = device
+        self.client = client
         let plug = ShellyPlug(client: client, deviceID: device.homeAssistantID)
         self.plug = plug
         self.scheduleStore = PlugScheduleStore(plug: plug)
@@ -89,12 +97,24 @@ final class PlugModel {
         }
     }
 
-    func setPower(_ isOn: Bool) async {
+    /// Switches the plug. Switching off a PC's plug reads it first, whatever the screen shows.
+    /// - Parameter confirmed: the user chose to cut the power of a running PC.
+    /// - Returns: false if nothing was switched because the PC may be running. Ask the user then.
+    func setPower(_ isOn: Bool, confirmed: Bool = false) async -> Bool {
+        var isPCRunning = false
         await send {
-            try await self.plug.setSwitch(isOn)
+            if isOn || confirmed {
+                try await self.plug.setSwitch(isOn)
+            } else if let running = try await self.plug.switchOff(self.device) {
+                self.reading = running
+                isPCRunning = true
+                return
+            }
             self.reading?.isOn = isOn
+            self.reading?.powerWatts = isOn ? nil : 0 // Unknown until it's read again.
             try? await Task.sleep(for: .milliseconds(800)) // Let the wattage settle.
         }
+        return !isPCRunning
     }
 
     /// Sends a command, then reads the plug again. A failed command's message stays on screen for a while.
@@ -162,12 +182,12 @@ final class PlugModel {
         }
     }
 
-    /// Adds or updates a schedule. Returns an error message, or nil on success.
-    func save(_ schedule: PlugSchedule) async -> String? {
-        let shown = schedules.first { $0.jobID == schedule.jobID }
-        if schedule.jobID != nil, shown == nil { return PlugScheduleError.changedElsewhere.localizedDescription }
-        return await changeSchedules {
-            self.show(try await self.scheduleStore.save(schedule, replacing: shown))
+    /// Adds a schedule, or changes `original`: the one the editor opened with, not the list's
+    /// current one, which may have become something the user never saw.
+    /// Returns an error message, or nil on success.
+    func save(_ schedule: PlugSchedule, replacing original: PlugSchedule?) async -> String? {
+        await changeSchedules {
+            self.show(try await self.scheduleStore.save(schedule, replacing: original))
         }
     }
 
@@ -189,12 +209,12 @@ final class PlugModel {
         }
     }
 
-    /// Returns an error message, or nil on success.
+    /// - Parameter schedule: as the user saw it.
+    /// - Returns: an error message, or nil on success.
     func delete(_ schedule: PlugSchedule) async -> String? {
-        guard let id = schedule.jobID, let shown = schedules.first(where: { $0.jobID == id }) else { return nil }
-        return await changeSchedules {
-            try await self.scheduleStore.delete(shown)
-            self.schedules.removeAll { $0.jobID == id }
+        await changeSchedules {
+            try await self.scheduleStore.delete(schedule)
+            self.schedules.removeAll { $0.jobID == schedule.jobID }
         }
     }
 

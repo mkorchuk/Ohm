@@ -176,7 +176,8 @@ public enum SafeShutdown {
         }
         if Task.isCancelled { return .failed(.cancelled) }
         do {
-            try await deps.cutPower()
+            // In its own task: once it's sent, cancelling can't take it back, only hide the result.
+            try await Task { try await deps.cutPower() }.value
         } catch {
             return .failed(.cutFailed(describe(error)))
         }

@@ -62,6 +62,39 @@ import Testing
         await #expect(throws: HomeAssistantError.self) { try await Fixtures.plug(self.transport(running, ok, running)).cancelCountdown() }
     }
 
+    private func device(powersPC: Bool) -> SmartDevice {
+        SmartDevice(id: "aabbcc001122", name: "Desk", model: "Shelly Plug M Gen3", capabilities: [.switchable, .metering],
+                    powersPC: powersPC, homeAssistantID: Fixtures.deviceID)
+    }
+
+    /// Whatever a screen shows, a PC's plug is read right before it's switched off.
+    @Test func neverSwitchesARunningPCOff() async throws {
+        let running = transport(Fixtures.status(watts: 106.5), ok)
+        #expect(try await Fixtures.plug(running).switchOff(device(powersPC: true))?.powerWatts == 106.5)
+        #expect(await running.requests.count == 1)
+
+        for unknown in [#"{"id":0,"output":true}"#, #"{"id":0,"apower":2}"#] {
+            let transport = transport(Fixtures.answer(unknown), ok)
+            #expect(try await Fixtures.plug(transport).switchOff(device(powersPC: true)) != nil)
+            #expect(await transport.requests.count == 1)
+        }
+
+        let failing = MockTransport([Fixtures.commandPath: [.init(status: 500, json: "{}"), .init(json: ok)]])
+        await #expect(throws: HomeAssistantError.self) { try await Fixtures.plug(failing).switchOff(device(powersPC: true)) }
+        #expect(await failing.requests.count == 1)
+    }
+
+    @Test func switchesOffAPCInStandbyAndAnythingElse() async throws {
+        let off: JSONValue = ["command": "Switch.Set", "params": ["id": 0, "on": false]]
+        let standby = transport(Fixtures.status(watts: 3), ok)
+        #expect(try await Fixtures.plug(standby).switchOff(device(powersPC: true)) == nil)
+        #expect(await sent(standby) == [["command": "Switch.GetStatus", "params": ["id": 0]], off])
+
+        let lamp = transport(ok)
+        #expect(try await Fixtures.plug(lamp).switchOff(device(powersPC: false)) == nil)
+        #expect(await sent(lamp) == [off])
+    }
+
     @Test func listsAndSendsSchedules() async throws {
         let list = Fixtures.answer(#"{"jobs":[{"id":3,"enable":false,"timespec":"0 30 21 * * *","calls":[{"method":"Switch.Set","params":{"id":0,"on":false}}]}],"rev":2}"#)
         let job = ShellyScheduleJob(id: 3, enable: false, timespec: "0 30 21 * * *",

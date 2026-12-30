@@ -45,6 +45,7 @@ WindowsHelper (the .NET 10 SDK is the keg-only Homebrew `dotnet@10`; prefix comm
 - **`HomeAssistantClient`** (an actor) does every call: plug commands, finding plugs (`api/template`), statistics and the add-a-plug flow. `HomeAssistantError.isAboutThePlug` tells "the plug didn't answer" from "the server didn't answer".
 - **`ShellyPlug`** is the typed set of calls for one plug. All of them go through Home Assistant's `shelly.command`, so a reading always comes from the plug itself, never from Home Assistant's stored state, and an unreachable plug is an error.
   - **Countdown:** `Switch.Set` with `toggle_after` also sets the switch, so `startCountdown` and `cancelCountdown` read the plug first and send back the state it reports. Never send a remembered state: it could cut the PC's power.
+  - **Switching off:** always through `switchOff(_:)`, which reads a PC's plug first and refuses if the PC may be running. The reading on screen can be older than the PC's start, so never decide from it alone. `setSwitch(false)` directly is only for "Cut Power Anyway" and `SafeShutdown`.
 - **`Devices/`** maps plug data into app concepts:
   - `PlugReading` is one `Switch.GetStatus` answer.
   - `ComputerPowerState` infers whether the PC is unpowered, in standby or running from the plug state and wattage.

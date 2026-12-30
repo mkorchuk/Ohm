@@ -8,6 +8,8 @@ struct SchedulesView: View {
 
     @State private var editing: PlugSchedule?
     @State private var actionError: String?
+    /// An "off" schedule of a PC's plug, waiting for the user to confirm turning it on.
+    @State private var confirming: PlugSchedule?
 
     var body: some View {
         ScrollView {
@@ -41,6 +43,18 @@ struct SchedulesView: View {
         }
         .sheet(item: $editing) { schedule in
             ScheduleEditor(model: model, schedule: schedule).macSheetSize(height: 600)
+        }
+        .confirmationDialog(
+            "Turn this schedule on?",
+            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+            titleVisibility: .visible,
+            presenting: confirming
+        ) { schedule in
+            Button("Turn On Schedule") { setEnabled(true, for: schedule) }
+            Button("Cancel", role: .cancel) {}
+        } message: { schedule in
+            let days = ScheduleFormat.days(schedule, once: model.plugTimeZone.map { schedule.upcomingDay(in: $0) })
+            Text("It cuts power to the PC at \(schedule.time) (\(days)). Make sure Windows is shut down by then.")
         }
     }
 
@@ -96,7 +110,11 @@ struct SchedulesView: View {
             timeZone: model.scheduleTimeZone,
             isBusy: schedule.jobID.map(model.busySchedules.contains) ?? false
         ) { enabled in
-            Task { actionError = await model.setEnabled(enabled, for: schedule) }
+            if enabled, !schedule.turnOn, model.device.powersPC {
+                confirming = schedule
+            } else {
+                setEnabled(enabled, for: schedule)
+            }
         }
         .onTapGesture { editing = schedule }
         .contextMenu {
@@ -104,6 +122,10 @@ struct SchedulesView: View {
                 Task { actionError = await model.delete(schedule) }
             }
         }
+    }
+
+    private func setEnabled(_ isEnabled: Bool, for schedule: PlugSchedule) {
+        Task { actionError = await model.setEnabled(isEnabled, for: schedule) }
     }
 
     static func newSchedule() -> PlugSchedule {
@@ -177,11 +199,19 @@ struct ScheduleEditor: View {
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     let model: PlugModel
-    @State var schedule: PlugSchedule
+    /// As it was when the editor opened; nil for a new one.
+    private let original: PlugSchedule?
+    @State private var schedule: PlugSchedule
     @State private var isSaving = false
     @State private var error: String?
 
-    private var isNew: Bool { schedule.jobID == nil }
+    private var isNew: Bool { original == nil }
+
+    init(model: PlugModel, schedule: PlugSchedule) {
+        self.model = model
+        original = schedule.jobID == nil ? nil : schedule
+        _schedule = State(initialValue: schedule)
+    }
 
     /// On a fixed winter day: on the day the clocks change, today may not have the time at all.
     private var timeBinding: Binding<Date> {
@@ -247,9 +277,10 @@ struct ScheduleEditor: View {
 
                     if !isNew {
                         Button("Delete Schedule", role: .destructive) {
+                            guard let original else { return }
                             Task {
                                 isSaving = true
-                                error = await model.delete(schedule)
+                                error = await model.delete(original)
                                 isSaving = false
                                 if error == nil { dismiss() }
                             }
@@ -275,7 +306,7 @@ struct ScheduleEditor: View {
                         Button("Save") {
                             Task {
                                 isSaving = true
-                                error = await model.save(schedule)
+                                error = await model.save(schedule, replacing: original)
                                 isSaving = false
                                 if error == nil { dismiss() }
                             }

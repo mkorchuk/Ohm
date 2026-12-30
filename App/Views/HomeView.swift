@@ -65,7 +65,7 @@ struct HomeView: View {
                 if model.canShutDownSafely(device) {
                     Button("Shut Down PC") { model.turnPCOff(device) }
                 }
-                Button("Cut Power Anyway", role: .destructive) { Task { await setPower(false, for: device) } }
+                Button("Cut Power Anyway", role: .destructive) { Task { await setPower(false, for: device, confirmed: true) } }
                 Button("Cancel", role: .cancel) {}
             } message: { device in
                 if model.canShutDownSafely(device) {
@@ -174,12 +174,13 @@ struct HomeView: View {
         }
     }
 
-    private func setPower(_ isOn: Bool, for device: SmartDevice) async {
+    private func setPower(_ isOn: Bool, for device: SmartDevice, confirmed: Bool = false) async {
         busyDevice = device.id
         defer { busyDevice = nil }
         do {
-            try await model.setPower(isOn, for: device)
+            let isDone = try await model.setPower(isOn, for: device, confirmed: confirmed)
             powerError = nil
+            if !isDone { pendingCut = device }
         } catch {
             powerError = error.localizedDescription
         }

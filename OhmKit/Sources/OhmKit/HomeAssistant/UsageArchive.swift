@@ -35,7 +35,14 @@ public actor UsageArchive {
         var loaded = UsageHistory()
         do {
             let data = try Data(contentsOf: file)
-            loaded = (try? JSONDecoder().decode(UsageHistory.self, from: data)) ?? loaded
+            do {
+                loaded = try JSONDecoder().decode(UsageHistory.self, from: data)
+            } catch {
+                // Kept aside: Home Assistant can't give all of it back.
+                let aside = file.appendingPathExtension("unreadable")
+                try? FileManager.default.removeItem(at: aside)
+                try FileManager.default.moveItem(at: file, to: aside)
+            }
         } catch CocoaError.fileReadNoSuchFile {
         } catch {
             canSave = false

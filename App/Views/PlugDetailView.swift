@@ -111,11 +111,11 @@ struct PlugDetailView: View {
             if model.device.capabilities.contains(.switchable) {
                 PowerCapsule(isOn: isOn, isBusy: model.isSending || model.reading == nil || shuttingDown) {
                     if model.wouldCutRunningPC {
-                        if canShutDown { confirmingShutdown = true } else { confirmingCut = true }
+                        confirmCut()
                     } else {
                         let turningOn = !isOn
                         Task {
-                            await model.setPower(turningOn)
+                            guard await model.setPower(turningOn) else { return confirmCut() }
                             if turningOn && canShutDown && !biosNoteShown { showingBIOSNote = true }
                         }
                     }
@@ -156,7 +156,7 @@ struct PlugDetailView: View {
         .refreshable { await model.refresh() }
         .confirmationDialog("The PC is still running", isPresented: $confirmingShutdown, titleVisibility: .visible) {
             Button("Shut Down PC") { app.turnPCOff(device) }
-            Button("Cut Power Anyway", role: .destructive) { Task { await model.setPower(false) } }
+            Button("Cut Power Anyway", role: .destructive) { Task { _ = await model.setPower(false, confirmed: true) } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Ohm asks Windows to shut down, waits until the PC is off, then switches the plug off. If Windows doesn't shut down, the plug stays on.")
@@ -167,11 +167,15 @@ struct PlugDetailView: View {
             Text("For the PC to start when the plug turns on, set \"Restore on AC Power Loss\" to \"Power On\" in its BIOS settings.")
         }
         .confirmationDialog("The PC is still running", isPresented: $confirmingCut, titleVisibility: .visible) {
-            Button("Cut Power Anyway", role: .destructive) { Task { await model.setPower(false) } }
+            Button("Cut Power Anyway", role: .destructive) { Task { _ = await model.setPower(false, confirmed: true) } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Switching the plug off cuts power to a running PC, which can lose unsaved work. Shut Windows down first.")
         }
+    }
+
+    private func confirmCut() {
+        if canShutDown { confirmingShutdown = true } else { confirmingCut = true }
     }
 
     private var usage: UsageModel? { app.usage(for: model.device) }

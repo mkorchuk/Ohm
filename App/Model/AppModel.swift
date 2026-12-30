@@ -153,10 +153,26 @@ final class AppModel {
         if (error as? HomeAssistantError)?.isAboutThePlug == true { offline.insert(device.id) }
     }
 
-    func setPower(_ isOn: Bool, for device: SmartDevice) async throws {
-        guard let client else { return }
-        try await ShellyPlug(client: client, deviceID: device.homeAssistantID).setSwitch(isOn)
+    /// Switches a plug. Switching off a PC's plug reads it first, whatever the screen shows.
+    /// - Parameter confirmed: the user chose to cut the power of a running PC.
+    /// - Returns: false if nothing was switched because the PC may be running. Ask the user then.
+    func setPower(_ isOn: Bool, for device: SmartDevice, confirmed: Bool = false) async throws -> Bool {
+        guard let client else { return true }
+        let device = self.device(device.id) ?? device // The caller's may be from before an edit.
+        let plug = ShellyPlug(client: client, deviceID: device.homeAssistantID)
+        if isOn || confirmed {
+            try await plug.setSwitch(isOn)
+        } else if let running = try await plug.switchOff(device) {
+            note(running, for: device)
+            return false
+        }
         readings[device.id]?.isOn = isOn
+        readings[device.id]?.powerWatts = isOn ? nil : 0 // Unknown until it's read again.
+        if isOn {
+            try? await Task.sleep(for: .milliseconds(800)) // Let the wattage settle.
+            if let fresh = try? await plug.reading() { note(fresh, for: device) }
+        }
+        return true
     }
 
     // MARK: Devices
@@ -225,14 +241,14 @@ final class AppModel {
     }
 
     func setHelper(_ config: PCHelperConfig, for device: SmartDevice) throws {
-        var updated = helpers
+        var updated = try PCHelperStore.load()
         updated[device.id] = config
         try PCHelperStore.save(updated)
         helpers = updated
     }
 
     func removeHelper(for device: SmartDevice) {
-        var updated = helpers
+        guard var updated = try? PCHelperStore.load() else { return }
         updated[device.id] = nil
         try? PCHelperStore.save(updated)
         helpers = updated
@@ -246,7 +262,7 @@ final class AppModel {
 
     /// Links `device` to an unassigned helper, which is then assigned.
     func assign(_ config: PCHelperConfig, to device: SmartDevice) throws {
-        var updated = helpers.filter { Self.isPlugID($0.key) || $0.value != config }
+        var updated = try PCHelperStore.load().filter { Self.isPlugID($0.key) || $0.value != config }
         updated[device.id] = config
         try PCHelperStore.save(updated)
         helpers = updated
@@ -255,7 +271,7 @@ final class AppModel {
     private static func isPlugID(_ id: String) -> Bool { id.count == 12 && id.allSatisfy(\.isHexDigit) }
 
     private func loadHelpers() {
-        helpers = PCHelperStore.load()
+        helpers = (try? PCHelperStore.load()) ?? [:]
         devHelper = PCHelperStore.loadDevHelper()
     }
 

@@ -12,12 +12,12 @@ enum LegacyCleanup {
 
         // PC helper links were stored next to the Tuya keys. Move them before deleting anything.
         let oldLinks = KeychainItem<[String: PCHelperConfig]>(account: "pcHelpers", service: oldService)
-        if let links = oldLinks.load(), !links.isEmpty {
-            do {
+        do {
+            if let links = try oldLinks.read(), !links.isEmpty {
                 try PCHelperStore.save(links.merging(PCHelperStore.load()) { _, current in current })
-            } catch {
-                return // Try again at the next launch.
             }
+        } catch {
+            return // Nothing may be deleted until the links are safe. Try again at the next launch.
         }
         oldLinks.delete()
         KeychainItem<Data>(account: "credentials", service: oldService).delete()

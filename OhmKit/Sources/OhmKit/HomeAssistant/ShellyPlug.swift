@@ -22,6 +22,20 @@ public struct ShellyPlug: Sendable {
         try await run("Switch.Set", ["id": 0, "on": .bool(isOn)])
     }
 
+    /// Switches the plug off, unless that would cut the power of a PC that's running.
+    ///
+    /// The plug is read right before, because a reading on screen can be older than the PC's start.
+    /// If it can't be read, this throws and switches nothing.
+    /// - Returns: nil if the plug is off now, or the reading that shows the PC (possibly) running.
+    public func switchOff(_ device: SmartDevice) async throws -> PlugReading? {
+        if device.powersPC {
+            let fresh = try await reading()
+            if device.wouldCutRunningPC(fresh) { return fresh }
+        }
+        try await setSwitch(false)
+        return nil
+    }
+
     /// After `seconds` the plug flips its switch by itself.
     ///
     /// `Switch.Set` always sets the switch too, so this sends back the state the plug reports

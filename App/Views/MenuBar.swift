@@ -101,7 +101,7 @@ struct MenuBarView: View {
                         withAnimation(.snappy) { pendingCut = nil }
                         model.turnPCOff(device)
                     },
-                    onConfirmCut: { Task { await setPower(false, for: device) } },
+                    onConfirmCut: { Task { await setPower(false, for: device, confirmed: true) } },
                     onCancelCut: { withAnimation(.snappy) { pendingCut = nil } },
                     onStopShutdown: { model.cancelShutdown(device) },
                     onClearShutdown: { withAnimation(.snappy) { model.clearShutdown(device) } }
@@ -145,13 +145,14 @@ struct MenuBarView: View {
         }
     }
 
-    private func setPower(_ isOn: Bool, for device: SmartDevice) async {
+    private func setPower(_ isOn: Bool, for device: SmartDevice, confirmed: Bool = false) async {
         busyDevice = device.id
         withAnimation(.snappy) { pendingCut = nil }
         defer { busyDevice = nil }
         do {
-            try await model.setPower(isOn, for: device)
+            let isDone = try await model.setPower(isOn, for: device, confirmed: confirmed)
             powerError = nil
+            if !isDone { withAnimation(.snappy) { pendingCut = device.id } }
         } catch {
             powerError = error.localizedDescription
         }
@@ -231,10 +232,12 @@ private struct MenuDeviceRow: View {
                     .foregroundStyle(palette.text)
                     .contentTransition(.numericText())
                 Spacer()
-                Button(step.isFinished ? "OK" : "Stop", action: step.isFinished ? onClearShutdown : onStopShutdown)
-                    .buttonStyle(.borderless)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(palette.accent)
+                if step.isFinished || step.canStop {
+                    Button(step.isFinished ? "OK" : "Stop", action: step.isFinished ? onClearShutdown : onStopShutdown)
+                        .buttonStyle(.borderless)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                }
             }
             if case .finished(.failed(let failure)) = step, failure != .cancelled {
                 Text(failure.message)

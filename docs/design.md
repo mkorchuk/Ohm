@@ -97,6 +97,7 @@ Setup: [setup/02-pc-helper-and-tailscale.md](setup/02-pc-helper-and-tailscale.md
   4. Poll the plug every 5 s, for up to 3 min, until 2 readings in a row show standby.
   5. Re-read the plug, and switch it off only if that fresh reading still shows standby.
   6. If any step fails, times out or is cancelled, the plug is **never** cut. It's offered next to "Cut Power Anyway" wherever a running PC's plug can be switched off: the plug screen, the home screen and the Mac menu bar.
+- **Switching off without the helper:** Ohm reads the plug right before, whatever the screen shows. If the PC may be running, or the wattage is unknown, it asks first. If the plug can't be read, nothing is switched. Turning on a schedule that switches a PC's plug off asks too.
 - **Turn PC on:** the app switches the plug on. For the PC to start on its own, its BIOS must have **Restore on AC power loss = Power On**. The PC Helper screen explains this, and the app shows it once after the first "on" with a helper linked.
 - **Pairing:** the tray shows a QR code for `ohm://pair-helper?url=…&token=…`. Ohm opens it and asks which plug powers the PC. Links are stored per plug in the synced Keychain.
 

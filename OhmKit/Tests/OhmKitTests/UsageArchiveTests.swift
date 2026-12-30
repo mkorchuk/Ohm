@@ -112,6 +112,18 @@ private actor FakeStatistics: HTTPTransport {
         #expect(!history.stats(for: UsagePeriod(.month, containing: now, calendar: calendar)).isPartial)
     }
 
+    @Test func keepsAFileItCannotDecode() async throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("not history".utf8).write(to: file)
+        let now = Date.warsaw(2026, 12, 30, 20)
+        let archive = archive(FakeStatistics(since: .warsaw(2026, 12, 30), now: now))
+        #expect(await archive.saved().isEmpty)
+        try await archive.topUp(now: now) { _ in }
+
+        #expect(try Data(contentsOf: file.appendingPathExtension("unreadable")) == Data("not history".utf8))
+        #expect(try JSONDecoder().decode(UsageHistory.self, from: Data(contentsOf: file)).days.count == 1)
+    }
+
     @Test func topsUpFromWhereItLeftOffAfterARelaunch() async throws {
         let transport = FakeStatistics(since: .warsaw(2026, 12, 30), now: .warsaw(2027, 1, 5, 22, 2))
         try await archive(transport).topUp(now: .warsaw(2027, 1, 5, 22, 2)) { _ in }

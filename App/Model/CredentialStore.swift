@@ -16,39 +16,55 @@ struct KeychainItem<Value: Codable> {
     let account: String
     var service = "com.maxkorchuk.ohm"
 
-    func load() -> Value? {
+    /// Nil if there's none, or it can't be read.
+    func load() -> Value? { try? read() }
+
+    /// Nil only if there really is none. Use this before overwriting or deleting.
+    func read() throws -> Value? {
         for synchronizable in [true, false] {
             var query = baseQuery(synchronizable: synchronizable)
             query[kSecReturnData as String] = true
             query[kSecMatchLimit as String] = kSecMatchLimitOne
             var item: CFTypeRef?
-            if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-               let data = item as? Data,
-               let value = try? JSONDecoder().decode(Value.self, from: data) {
-                return value
+            switch SecItemCopyMatching(query as CFDictionary, &item) {
+            case errSecSuccess:
+                guard let data = item as? Data else { throw CocoaError(.fileReadCorruptFile) }
+                return try JSONDecoder().decode(Value.self, from: data)
+            case errSecItemNotFound: continue
+            default: throw CocoaError(.fileReadUnknown)
             }
         }
         return nil
     }
 
+    /// If it fails, what was saved before is still there.
     func save(_ value: Value) throws {
-        let data = try JSONEncoder().encode(value)
-        delete()
+        let new: [String: Any] = [
+            kSecValueData as String: try JSONEncoder().encode(value),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        ]
         // Prefer an iCloud-synced item; fall back to local-only
         // (e.g. in the simulator, or when the build has no keychain entitlement).
         for synchronizable in [true, false] {
-            var query = baseQuery(synchronizable: synchronizable)
-            query[kSecValueData as String] = data
-            query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-            if SecItemAdd(query as CFDictionary, nil) == errSecSuccess { return }
+            let query = baseQuery(synchronizable: synchronizable)
+            var status = SecItemUpdate(query as CFDictionary, new as CFDictionary)
+            if status == errSecItemNotFound {
+                status = SecItemAdd(query.merging(new) { $1 } as CFDictionary, nil)
+            }
+            if status == errSecSuccess {
+                delete(synchronizable: !synchronizable) // Only one of the two may be left.
+                return
+            }
         }
         throw CocoaError(.fileWriteUnknown)
     }
 
     func delete() {
-        for synchronizable in [true, false] {
-            SecItemDelete(baseQuery(synchronizable: synchronizable) as CFDictionary)
-        }
+        for synchronizable in [true, false] { delete(synchronizable: synchronizable) }
+    }
+
+    private func delete(synchronizable: Bool) {
+        SecItemDelete(baseQuery(synchronizable: synchronizable) as CFDictionary)
     }
 
     private func baseQuery(synchronizable: Bool) -> [String: Any] {
@@ -81,7 +97,8 @@ enum HomeAssistantStore {
 enum PCHelperStore {
     private static let item = KeychainItem<[String: PCHelperConfig]>(account: "pcHelpers")
 
-    static func load() -> [String: PCHelperConfig] { item.load() ?? [:] }
+    /// Throws if there are links that can't be read, so nobody saves an incomplete set over them.
+    static func load() throws -> [String: PCHelperConfig] { try item.read() ?? [:] }
 
     static func save(_ helpers: [String: PCHelperConfig]) throws {
         if helpers.isEmpty { item.delete() } else { try item.save(helpers) }

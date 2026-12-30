@@ -214,6 +214,23 @@ private func plug(on: Bool = true, watts: Double?) -> Scenario.Read {
         #expect(await s.run() == .failed(.cutFailed("The plug didn't do that: refused")))
     }
 
+    /// Once the plug was told to switch off, the result must say what really happened.
+    @Test func cancellingDuringTheCutStillReportsIt() async {
+        let s = Scenario([plug(watts: 2)])
+        var dependencies = await s.dependencies(clock: TestClock(Fixtures.start))
+        let (started, start) = AsyncStream.makeStream(of: Void.self)
+        dependencies.cutPower = {
+            start.yield()
+            try await Task.sleep(for: .milliseconds(50))
+            try await s.cut()
+        }
+        let task = Task { [dependencies] in await SafeShutdown.run(dependencies) }
+        for await _ in started { break }
+        task.cancel()
+        #expect(await task.value == .poweredOff)
+        #expect(await s.cuts == 1)
+    }
+
     @Test func cancellingNeverCuts() async {
         let s = Scenario([plug(watts: 110), plug(watts: 3)])
         let clock = TestClock(Fixtures.start)
