@@ -73,7 +73,7 @@ private struct FindPlugPage: View {
             } header: {
                 Text("New plugs nearby")
             } footer: {
-                Text("A new plug can be set up for 15 minutes after it gets power. If yours isn't listed, unplug it and plug it back in. If it was set up before, hold its button for about 10 seconds to factory reset it.")
+                Text("A new plug can be set up for 15 minutes after it gets power. If yours isn't listed, unplug it and plug it back in. If it was set up before, factory reset it: unplug it, plug it back in, and within 60 seconds hold its button for a little over 10 seconds.")
             }
         }
         .formStyle(.grouped)

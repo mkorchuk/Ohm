@@ -98,7 +98,7 @@ Turning the plug **off** while the PC draws load asks for confirmation first, be
 **Setting up a new plug** (design: [design.md](design.md#setting-up-a-new-plug)):
 - `PlugSetup` runs the steps against a `PlugLink`, so the tests use a fake one. `PlugRPC` packs calls into Shelly's Bluetooth format, over the app's `BluetoothPlugChannel` (CoreBluetooth). `HomeAssistantPairing` answers the forms of Home Assistant's Shelly integration.
 - The advertisement layout and message format follow Home Assistant's `aioshelly` source, because Shelly's docs don't describe them.
-- The simulator has no Bluetooth: use an iPhone or a Mac build signed with a team (Keychain needs it). As of 2026-12-30 this has only run against fakes, not a real plug.
+- The simulator has no Bluetooth: use an iPhone or a Mac build signed with a team (Keychain needs it). It worked on the real plug (after a factory reset) on 2026-12-30, from an iPhone.
 - Calls that carry a password drop the error text, because the plug or Home Assistant may quote it.
 
 **Mac menu bar** (`App/Views/MenuBar.swift`, macOS only):

@@ -226,7 +226,7 @@ recorder:
 
 The device's Tailscale must be on whenever you use Ohm, also at home.
 
-**More plugs:** either repeat step 6, or let Ohm do it: **+** → **Set up a new plug**. That uses Bluetooth, and works for 15 minutes after a factory-new plug gets power.
+**More plugs:** either repeat step 6, or let Ohm do it: **+** → **Set up a new plug**. That uses Bluetooth, and works for 15 minutes after a factory-new plug gets power. A plug that was set up before needs a factory reset first: delete it in Home Assistant and in Ohm, unplug it, plug it back in, and within 60 seconds hold its button for a little over 10 seconds.
 
 ## Adding other services later
 
